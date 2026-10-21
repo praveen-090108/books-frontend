@@ -6,10 +6,11 @@ const backendTarget = process.env.VITE_PROXY_TARGET || 'http://127.0.0.1:8080';
 
 export default defineConfig({
   plugins: [react()],
-  // Serve source dependencies directly in development. This avoids stale or
-  // partially-written optimizer caches preventing the local UI from starting.
+  // React and React DOM publish CommonJS compatibility entry points. They must
+  // be pre-bundled in development so browser ESM imports receive the expected
+  // default exports (especially react-dom/client).
   optimizeDeps: {
-    noDiscovery: true,
+    include: ['react', 'react-dom', 'react-dom/client', 'react-router-dom'],
   },
   server: {
     host: '127.0.0.1',

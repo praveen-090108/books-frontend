@@ -13,6 +13,7 @@ import { VendorViewPage } from '../features/purchases/VendorViewPage.jsx';
 import { ProjectPage } from '../features/project/ProjectPages.jsx';
 import { ReportsPage } from '../features/reports/ReportsPage.jsx';
 import { AddResourcePage, ResourceDetailsPage, ResourcesListPage } from '../features/resources/ResourcesPages.jsx';
+import { ResourceAvailabilityDashboard } from '../features/resources/ResourceAvailabilityDashboard.jsx';
 import {
   AssetCategoryFormPage,
   AssetCategoryListPage,
@@ -126,8 +127,9 @@ export function AppRoutes() {
         <Route path="/lead-management/companys/:id" element={<EntityDetailsPage kind="company" />} />
         <Route path="/lead-management/reports" element={<RequirePermission permission="LEAD_REPORTS_VIEW"><LeadReportsPage /></RequirePermission>} />
         <Route path="/customers" element={<CustomersPage />} />
-        <Route path="/resources" element={<Navigate to="/resources/list" replace />} />
+        <Route path="/resources" element={<Navigate to="/resources/availability" replace />} />
         <Route path="/resources/list" element={<ResourcesListPage mode="list" />} />
+        <Route path="/resources/availability" element={<RequirePermission permission="RESOURCES_RESOURCES_VIEW"><ResourceAvailabilityDashboard /></RequirePermission>} />
         <Route path="/resources/new" element={<AddResourcePage />} />
         <Route path="/resources/:id/edit" element={<AddResourcePage />} />
         <Route path="/resources/:id" element={<ResourceDetailsPage />} />

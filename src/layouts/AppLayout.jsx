@@ -57,6 +57,11 @@ const projectItems = [
   { to: '/project/milestones', label: 'Milestones' },
 ];
 
+const resourceItems = [
+  { to: '/resources/availability', label: 'Availability Dashboard' },
+  { to: '/resources/list', label: 'List of Resources' },
+];
+
 const reportItems = [
   { to: '/reports/invoice', label: 'Invoice', permission: 'invoice_reports' },
   { to: '/reports/sales', label: 'Sales', permission: 'sales_reports' },
@@ -331,12 +336,18 @@ export function AppLayout() {
 
           <div className={canUse('resources') ? '' : 'hidden'}>
             <NavLink
-              to="/resources/list"
+              to="/resources/availability"
               className={sidebarItemClass(isResourcesActive)}
             >
               <Package className="h-5 w-5 shrink-0" />
               <span className="flex-1">Resources</span>
+              <ChevronDown className={`h-4 w-4 transition ${isResourcesActive ? 'rotate-180' : ''}`} />
             </NavLink>
+            {isResourcesActive && (
+              <div className="ml-4 mt-2 grid gap-1 border-l border-white/10 pl-3">
+                {resourceItems.map((item) => <NavLink key={item.to} to={item.to} className={({ isActive }) => sidebarSubItemClass(isActive)}>{item.label}</NavLink>)}
+              </div>
+            )}
           </div>
 
           <div className={canUse('asset') ? '' : 'hidden'}>

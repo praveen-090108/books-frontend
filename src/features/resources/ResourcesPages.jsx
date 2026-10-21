@@ -1,8 +1,10 @@
 import {
   ArrowDownToLine,
+  BadgeIndianRupee,
   BriefcaseBusiness,
   CalendarDays,
   ChevronDown,
+  Clock3,
   Lock,
   MoreVertical,
   Plus,
@@ -12,11 +14,12 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { recordsApi } from '../../api/recordsApi.js';
 import { resourceUsersApi } from '../../api/authApi.js';
 import { currencyApi } from '../../api/currencyApi.js';
+import { resourceLifecycleApi } from '../../api/resourceLifecycleApi.js';
 import { ConfirmDialog } from '../../components/ConfirmDialog.jsx';
 import { formatCurrency } from '../../utils/formatCurrency.js';
 
@@ -30,7 +33,18 @@ const departments = [
 const departmentLabel = (value) => departments.find((item) => item.value === value)?.label || '-';
 const technologies = ['Java', 'Spring Boot', 'AWS', 'ReactJS', 'JavaScript', 'HTML', 'Manual Testing', 'Selenium', 'JIRA', 'Figma', 'Adobe XD', 'Docker', 'Jenkins', 'Python', 'SQL'];
 const projectTypes = ['Fixed Cost', 'Staffing', 'Both'];
-const availabilityOptions = ['Available', 'Full', 'Partially Available'];
+const employmentStatusOptions = [
+  { value: 'ACTIVE', label: 'Active' },
+  { value: 'SERVING_NOTICE', label: 'Serving Notice' },
+  { value: 'RELIEVED', label: 'Relieved' },
+  { value: 'INACTIVE', label: 'Inactive' },
+];
+const availabilityOptions = [
+  { value: 'AVAILABLE', label: 'Available' },
+  { value: 'PARTIALLY_AVAILABLE', label: 'Partially Available' },
+  { value: 'ALLOCATED', label: 'Allocated' },
+  { value: 'RELEASING_SOON', label: 'Releasing Soon' },
+];
 
 function parseResource(record) {
   let details = {};
@@ -57,6 +71,12 @@ function parseResource(record) {
     utilization: Number(record.amount || 0),
     availability: record.secondaryStatus || 'Available',
     status: record.status || 'Active',
+    employmentStatus: record.employmentStatus || (record.status === 'Inactive' ? 'INACTIVE' : 'ACTIVE'),
+    resignationDate: record.resignationDate || '',
+    noticeStartDate: record.noticeStartDate || '',
+    lastWorkingDay: record.lastWorkingDay || '',
+    resignationReason: record.resignationReason || '',
+    employmentRemarks: record.employmentRemarks || '',
     location: record.partyCity || '',
     resourceType: details.resourceType || 'Full Time',
     experience: details.experience || '',
@@ -128,24 +148,30 @@ export function ResourcesListPage({ mode = 'list' }) {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
   const [deleteTargetId, setDeleteTargetId] = useState(null);
-  const queryParams = { module: 'resources', type: 'resources', page, size: pageSize, search, status, secondaryStatus: availability, department, sort: 'recordNumber,asc' };
+  const queryParams = { module: 'resources', type: 'resources', page, size: pageSize, search, department, sort: 'recordNumber,asc' };
   const listQuery = useQuery({
     queryKey: ['records', queryParams],
     queryFn: () => recordsApi.list(queryParams),
   });
+  const availabilityQuery = useQuery({ queryKey: ['resource-availability'], queryFn: resourceLifecycleApi.availability });
+  const lifecycleById = useMemo(() => new Map((availabilityQuery.data?.resources || []).map((item) => [String(item.resourceId), item])), [availabilityQuery.data]);
   const resources = useMemo(() => (listQuery.data?.content || []).map(parseResource)
+    .map((resource) => ({ ...resource, ...(lifecycleById.get(String(resource.id)) || {}) }))
     .filter((resource) => !technology || resource.skills.includes(technology))
-    .filter((resource) => !projectType || resource.projectType === projectType), [listQuery.data, technology, projectType]);
+    .filter((resource) => !projectType || resource.projectType === projectType)
+    .filter((resource) => !status || resource.employmentStatus === status)
+    .filter((resource) => !availability || resource.availability === availability), [listQuery.data, technology, projectType, status, availability, lifecycleById]);
   useEffect(() => { setPage(0); }, [search, technology, projectType, status, availability, department]);
   const summary = useMemo(() => {
     const all = (listQuery.data?.content || []).map(parseResource);
-    const total = listQuery.data?.totalElements || all.length;
-    const staffing = all.filter((item) => item.projectType === 'Staffing' || item.projectType === 'Both').length;
-    const fixed = all.filter((item) => item.projectType === 'Fixed Cost' || item.projectType === 'Both').length;
-    const bench = all.filter((item) => item.availability === 'Available').length;
+    const total = availabilityQuery.data?.totalResources ?? listQuery.data?.totalElements ?? all.length;
+    const allocated = availabilityQuery.data?.currentlyAllocated ?? all.filter((item) => item.availability !== 'Available').length;
+    const bench = availabilityQuery.data?.available ?? all.filter((item) => item.availability === 'Available').length;
+    const releasing = availabilityQuery.data?.releasingSoon ?? 0;
+    const notice = availabilityQuery.data?.servingNotice ?? 0;
     const utilization = all.length ? Math.round(all.reduce((sum, item) => sum + item.utilization, 0) / all.length) : 0;
-    return { total, staffing, fixed, bench, utilization };
-  }, [listQuery.data]);
+    return { total, allocated, bench, releasing, notice, utilization };
+  }, [listQuery.data, availabilityQuery.data]);
   const deleteMutation = useMutation({
     mutationFn: (id) => recordsApi.remove({ module: 'resources', type: 'resources', id }),
     onSuccess: () => {
@@ -173,10 +199,10 @@ export function ResourcesListPage({ mode = 'list' }) {
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         <ResourceCard label="Total Resources" value={summary.total} accent="bg-violet-100 text-violet-700" icon={BriefcaseBusiness} />
-        <ResourceCard label="On Staffing Projects" value={summary.staffing} meta={`${summary.total ? Math.round((summary.staffing / summary.total) * 100) : 0}%`} accent="bg-blue-100 text-blue-700" icon={UsersRound} />
-        <ResourceCard label="On Fixed Cost Projects" value={summary.fixed} meta={`${summary.total ? Math.round((summary.fixed / summary.total) * 100) : 0}%`} accent="bg-emerald-100 text-emerald-700" icon={BriefcaseBusiness} />
-        <ResourceCard label="Available (Bench)" value={summary.bench} meta={`${summary.total ? Math.round((summary.bench / summary.total) * 100) : 0}%`} accent="bg-orange-100 text-orange-700" icon={UsersRound} />
-        <ResourceCard label="Utilization Rate" value={`${summary.utilization}%`} meta="This Month" accent="bg-blue-100 text-blue-700" icon={UserRound} />
+        <ResourceCard label="Currently Allocated" value={summary.allocated} accent="bg-blue-100 text-blue-700" icon={UsersRound} />
+        <ResourceCard label="Available" value={summary.bench} accent="bg-emerald-100 text-emerald-700" icon={BriefcaseBusiness} />
+        <ResourceCard label="Releasing Soon" value={summary.releasing} accent="bg-orange-100 text-orange-700" icon={Clock3} />
+        <ResourceCard label="Serving Notice" value={summary.notice} accent="bg-amber-100 text-amber-700" icon={UserRound} />
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -191,7 +217,7 @@ export function ResourcesListPage({ mode = 'list' }) {
           <Select value={technology} onChange={setTechnology} label="Technology" options={technologies} />
           <Select value={projectType} onChange={setProjectType} label="Project Type" options={projectTypes} />
           <Select value={department} onChange={setDepartment} label="Department" options={departments} />
-          <Select value={status} onChange={setStatus} label="Status" options={['Active', 'Inactive']} />
+          <Select value={status} onChange={setStatus} label="Employment Status" options={employmentStatusOptions} />
           <Select value={availability} onChange={setAvailability} label="Availability" options={availabilityOptions} />
           <button onClick={() => { setSearch(''); setTechnology(''); setProjectType(''); setDepartment(''); setStatus(''); setAvailability(''); setPage(0); }} className="h-11 whitespace-nowrap rounded-lg px-4 text-sm font-black">Reset</button>
         </div>
@@ -230,6 +256,13 @@ function ResourceCard({ label, value, meta, accent, icon: Icon }) {
   );
 }
 
+function EmploymentBadge({ resource }) {
+  const status = resource.employmentStatus || 'ACTIVE';
+  const tone = status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700' : status === 'SERVING_NOTICE' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600';
+  const label = status === 'SERVING_NOTICE' ? `Serving Notice · ${resource.noticeDaysRemaining ?? 0} days left` : status.replaceAll('_', ' ');
+  return <div><span className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-black ${tone}`}>{status === 'SERVING_NOTICE' && <Clock3 className="h-3 w-3" />}{label}</span>{resource.lastWorkingDay && <p className="mt-1 text-xs font-semibold text-slate-500">Last day: {new Date(`${resource.lastWorkingDay}T00:00:00`).toLocaleDateString('en-IN')}</p>}</div>;
+}
+
 function ResourceTable({ resources, onDelete, page, pageSize, totalPages, totalElements, onPage, onPageSize }) {
   const start=totalElements?page*pageSize+1:0;
   const end=Math.min(totalElements,page*pageSize+resources.length);
@@ -248,7 +281,7 @@ function ResourceTable({ resources, onDelete, page, pageSize, totalPages, totalE
                 <td className="px-4 py-4">
                   <div className="flex items-center gap-3">
                     <span className="grid h-10 w-10 place-items-center rounded-full bg-violet-100 text-sm font-black text-violet-700">{initials(resource.name)}</span>
-                    <div><p className="font-black">{resource.name}</p><p className="text-xs font-semibold text-slate-500">{resource.email}</p></div>
+                    <div><Link to={`/resources/${resource.id}`} className="font-black text-blue-700 hover:underline">{resource.name}</Link><p className="text-xs font-semibold text-slate-500">{resource.email}</p>{resource.employmentStatus === 'SERVING_NOTICE' && <p className="mt-1 text-xs font-bold text-amber-700">Serving Notice · {resource.noticeDaysRemaining ?? 0} days left</p>}</div>
                   </div>
                 </td>
                 <td className="px-4 py-4 font-semibold">{resource.employeeId}</td>
@@ -264,8 +297,8 @@ function ResourceTable({ resources, onDelete, page, pageSize, totalPages, totalE
                 <td className="px-4 py-4"><span className={`rounded-md px-2 py-1 text-xs font-black ${resource.projectType === 'Staffing' ? 'bg-blue-50 text-blue-600' : 'bg-emerald-50 text-emerald-600'}`}>{resource.projectType}</span></td>
                 <td className="px-4 py-4"><p className="font-black">{resource.currentProject}</p><p className="text-xs font-semibold text-slate-500">{resource.client}</p></td>
                 <td className="px-4 py-4"><p className="font-black">{resource.utilization}%</p><div className="mt-2 h-1.5 w-24 rounded-full bg-slate-100"><div className="h-full rounded-full bg-violet-600" style={{ width: `${Math.min(100, resource.utilization)}%` }} /></div></td>
-                <td className="px-4 py-4"><span className={`rounded-md px-2 py-1 text-xs font-black ${resource.availability === 'Available' ? 'bg-emerald-50 text-emerald-600' : resource.availability === 'Full' ? 'bg-emerald-50 text-emerald-700' : 'bg-orange-50 text-orange-600'}`}>{resource.availability}</span></td>
-                <td className="px-4 py-4"><span className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-black text-emerald-600">{resource.status}</span></td>
+                <td className="px-4 py-4"><span className={`rounded-md px-2 py-1 text-xs font-black ${String(resource.availability).includes('AVAILABLE') ? 'bg-emerald-50 text-emerald-600' : resource.availability === 'RELEASING_SOON' ? 'bg-blue-50 text-blue-700' : 'bg-orange-50 text-orange-600'}`}>{String(resource.availability || 'AVAILABLE').replaceAll('_', ' ')}</span>{resource.plannedReleaseDate && <p className="mt-1 text-xs font-semibold text-slate-500">Available from {new Date(`${resource.plannedReleaseDate}T00:00:00`).toLocaleDateString('en-IN')}</p>}</td>
+                <td className="px-4 py-4"><EmploymentBadge resource={resource} /></td>
                 <td className="px-4 py-4"><div className="flex items-center gap-2"><Link className="text-xs font-black text-blue-600" to={`/resources/${resource.id}`}>View</Link><Link className="text-xs font-black text-violet-600" to={`/resources/${resource.id}/edit`}>Edit</Link><button onClick={() => onDelete(resource.id)} className="grid h-9 w-9 place-items-center rounded-lg hover:bg-slate-100"><MoreVertical className="h-4 w-4" /></button></div></td>
               </tr>
             ))}
@@ -402,7 +435,7 @@ export function AddResourcePage() {
           <Input label="Technology / Skills" required value={form.skills} error={errors.skills} onChange={(value) => update('skills', value)} placeholder="Java, Spring Boot, AWS" />
           <Input label="Total Experience (Years)" value={form.experience} onChange={(value) => update('experience', value)} placeholder="Enter total experience" />
           <Input label="Relevant Experience (Years)" value={form.relevantExperience} onChange={(value) => update('relevantExperience', value)} placeholder="Enter relevant experience" />
-          <Input label="Monthly Salary" type="number" required value={form.monthlySalary} error={errors.monthlySalary} onChange={(value) => update('monthlySalary', value)} placeholder="Enter monthly salary" />
+          <div><Input label="Monthly Salary" type="number" required value={form.monthlySalary} error={errors.monthlySalary} disabled={editing} onChange={(value) => update('monthlySalary', value)} placeholder="Enter monthly salary" />{editing&&<Link to={`/resources/${id}`} className="mt-2 inline-block text-xs font-black text-violet-700">Update through Salary History →</Link>}</div>
           <SelectField label="Salary Currency" required value={form.salaryCurrency} error={errors.salaryCurrency} onChange={(value) => update('salaryCurrency', value)} options={(currenciesQuery.data||[]).map((currency)=>({value:currency.code,label:`${currency.code} – ${currency.name}`}))} />
           <UploadBox label="Profile Picture (Optional)" action="Upload Photo" />
           <TextArea label="Address (Optional)" value={form.address} onChange={(value) => update('address', value)} placeholder="Enter full address" />
@@ -430,13 +463,32 @@ export function AddResourcePage() {
 
 export function ResourceDetailsPage() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const queryClient = useQueryClient();
+  const [tab, setTab] = useState(searchParams.get('tab') === 'project-history' ? 'Project History' : 'Overview');
+  const [salaryForm, setSalaryForm] = useState({ revisedSalary: '', salaryCurrency: 'INR', effectiveDate: new Date().toISOString().slice(0, 10), reason: '', remarks: '' });
+  const [employmentForm, setEmploymentForm] = useState({ employmentStatus: 'ACTIVE', resignationDate: '', noticeStartDate: '', lastWorkingDay: '', reason: '', remarks: '', allowEarlyResignation: false });
   const query = useQuery({
     queryKey: ['resource', id],
     queryFn: () => recordsApi.get({ module: 'resources', type: 'resources', id }),
   });
+  const salaryQuery = useQuery({ queryKey: ['resource-salary-history', id], queryFn: () => resourceLifecycleApi.salaryHistory(id), enabled: Boolean(id) });
+  const employmentQuery = useQuery({ queryKey: ['resource-employment-history', id], queryFn: () => resourceLifecycleApi.employmentHistory(id), enabled: Boolean(id) });
+  const projectQuery = useQuery({ queryKey: ['resource-project-history', id], queryFn: () => resourceLifecycleApi.projectHistory(id), enabled: Boolean(id) });
+  const availabilityQuery = useQuery({ queryKey: ['resource-availability'], queryFn: resourceLifecycleApi.availability });
+  const salaryMutation = useMutation({ mutationFn: (payload) => resourceLifecycleApi.reviseSalary(id, payload), onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['resource-salary-history', id] }); queryClient.invalidateQueries({ queryKey: ['resource', id] }); setSalaryForm((value) => ({ ...value, revisedSalary: '', reason: '', remarks: '' })); } });
+  const employmentMutation = useMutation({ mutationFn: (payload) => resourceLifecycleApi.updateEmployment(id, payload), onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['resource-employment-history', id] }); queryClient.invalidateQueries({ queryKey: ['resource', id] }); queryClient.invalidateQueries({ queryKey: ['resource-availability'] }); } });
+  useEffect(() => {
+    if (!query.data) return;
+    setEmploymentForm({ employmentStatus: query.data.employmentStatus || 'ACTIVE', resignationDate: query.data.resignationDate || '', noticeStartDate: query.data.noticeStartDate || '', lastWorkingDay: query.data.lastWorkingDay || '', reason: query.data.resignationReason || '', remarks: query.data.employmentRemarks || '', allowEarlyResignation: false });
+    const parsed = parseResource(query.data);
+    setSalaryForm((value) => ({ ...value, salaryCurrency: parsed.salaryCurrency || 'INR' }));
+  }, [query.data]);
   if (query.isLoading) return <div className="rounded-xl border border-slate-200 bg-white p-6 font-bold">Loading resource...</div>;
   if (query.isError) return <div className="rounded-xl border border-red-200 bg-red-50 p-6 font-bold text-red-600">Unable to load resource.</div>;
   const resource = parseResource(query.data);
+  const lifecycle = (availabilityQuery.data?.resources || []).find((item) => String(item.resourceId) === String(id));
+  const enriched = { ...resource, ...(lifecycle || {}) };
   const basicFields = [
     ['Employee ID', resource.employeeId], ['Email', resource.email], ['Phone', resource.phone],
     ['Department', departmentLabel(resource.department)], ['Designation', resource.designation || '-'],
@@ -447,12 +499,58 @@ export function ResourceDetailsPage() {
   const professionalFields=[['Monthly Salary',resource.monthlySalary!==''?formatCurrency(Number(resource.monthlySalary),resource.salaryCurrency||'INR'):'-'],['Salary Currency',resource.salaryCurrency||'INR'],['Total Experience',resource.experience||'-'],['Relevant Experience',resource.relevantExperience||'-'],['Technology / Skills',resource.skills.length?resource.skills.join(', '):'-'],['Address',resource.address||'-']];
   const assignmentFields=[['Preferred Project Type',resource.projectType],['Preferred Domain / Industry',resource.preferredDomain||'-'],['Preferred Location',resource.preferredLocation||'-'],['Current Project',resource.currentProject],['Client',resource.client],['Availability',resource.availability],['Utilization',`${resource.utilization}%`]];
   const details=(fields)=><dl className="grid gap-x-8 gap-y-5 md:grid-cols-2 xl:grid-cols-3">{fields.map(([label,value])=><div key={label}><dt className="text-xs font-black text-slate-500">{label}</dt><dd className="mt-1 break-words text-sm font-black">{value||'-'}</dd></div>)}</dl>;
+  const salaryRows = salaryQuery.data || [];
+  const projectRows = projectQuery.data || [];
+  const activeProjects = projectRows.filter((item) => ['ACTIVE', 'PLANNED_RELEASE'].includes(item.allocationStatus));
+  const earlyResignationProjects = employmentForm.resignationDate ? activeProjects.filter((item) => {
+    if (!item.allocationStartDate) return false;
+    return employmentForm.resignationDate < addCalendarMonths(item.allocationStartDate, 6);
+  }) : [];
+  const earliestResignationDate = earlyResignationProjects.reduce((latest, item) => {
+    const value = addCalendarMonths(item.allocationStartDate, 6);
+    return !latest || value > latest ? value : latest;
+  }, '');
+  const distinctProjectCount = new Set(projectRows.map((item) => String(item.projectId))).size;
+  const activeProjectIds = new Set(activeProjects.map((item) => String(item.projectId)));
+  const historicalProjectCount = new Set(projectRows.filter((item) => !activeProjectIds.has(String(item.projectId))).map((item) => String(item.projectId))).size;
+  const allocationExperienceDays = allocationCalendarDays(projectRows);
   return <section className="space-y-5 text-[#06134a]">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-bold text-slate-500">Resources / Details</p><h1 className="mt-1 text-3xl font-black">{resource.name}</h1></div><Link to={`/resources/${id}/edit`} className="rounded-lg bg-violet-600 px-5 py-3 text-sm font-black text-white">Edit Resource</Link></div>
-    <FormSection title="Basic Information" icon={UserRound}>{details(basicFields)}</FormSection>
-    <FormSection title="Professional Details" icon={BriefcaseBusiness}>{details(professionalFields)}</FormSection>
-    <FormSection title="Project Preference & Allocation" icon={UsersRound}>{details(assignmentFields)}</FormSection>
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-bold text-slate-500">Resources / Details</p><h1 className="mt-1 text-3xl font-black">{resource.name}</h1><p className="mt-2 text-sm font-bold text-slate-500">{resource.designation || 'Resource'} · {resource.employeeId}</p><div className="mt-3 flex flex-wrap gap-2"><EmploymentBadge resource={enriched} /><span className="rounded-md bg-blue-50 px-2 py-1 text-xs font-black text-blue-700">{String(enriched.availability || resource.availability).replaceAll('_', ' ')}</span></div></div><Link to={`/resources/${id}/edit`} className="rounded-lg bg-violet-600 px-5 py-3 text-sm font-black text-white">Edit Resource</Link></div>
+    <div className="flex gap-6 overflow-x-auto border-b">{['Overview', 'Project History', 'Salary History', 'Employment & Notice', 'Documents'].map((item) => <button key={item} onClick={() => setTab(item)} className={`h-11 whitespace-nowrap border-b-2 text-sm font-black ${tab === item ? 'border-violet-600 text-violet-700' : 'border-transparent text-slate-500'}`}>{item}</button>)}</div>
+    {tab === 'Overview' && <><FormSection title="Basic Information" icon={UserRound}>{details(basicFields)}</FormSection><FormSection title="Professional Details" icon={BriefcaseBusiness}>{details(professionalFields)}</FormSection><FormSection title="Current Allocation & Availability" icon={UsersRound}>{details([...assignmentFields, ['Active Projects', String(activeProjects.length)], ['Planned Release', enriched.plannedReleaseDate || '-']])}</FormSection></>}
+    {tab === 'Project History' && <div className="space-y-4"><div className="grid gap-3 md:grid-cols-4"><ResourceCard label="Total Projects Worked" value={distinctProjectCount} accent="bg-violet-100 text-violet-700" icon={BriefcaseBusiness}/><ResourceCard label="Currently Active" value={activeProjectIds.size} accent="bg-blue-100 text-blue-700" icon={UsersRound}/><ResourceCard label="Completed / Released" value={historicalProjectCount} accent="bg-emerald-100 text-emerald-700" icon={BriefcaseBusiness}/><ResourceCard label="Allocation Experience" value={`${allocationExperienceDays} days`} accent="bg-orange-100 text-orange-700" icon={CalendarDays}/></div><HistoryTable columns={['Project','Type','Client','Start Date','Planned Release','Actual Release','Role','Allocation','Status']} rows={projectRows.map((item)=>[item.projectName,item.projectType.replaceAll('_',' '),item.client||'-',item.allocationStartDate,item.plannedReleaseDate||'-',item.actualReleaseDate||'-',item.roleDesignation||'-',`${item.allocationPercentage}%`,item.allocationStatus.replaceAll('_',' ')])} empty="No project allocations have been recorded." /></div>}
+    {tab === 'Salary History' && <div className="space-y-4"><FormSection title="Update Salary" icon={BadgeIndianRupee}><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"><Input label="Current Salary" value={resource.monthlySalary} disabled /><Input label="New Salary" type="number" value={salaryForm.revisedSalary} onChange={(value)=>setSalaryForm((form)=>({...form,revisedSalary:value}))}/><Input label="Effective Date" type="date" value={salaryForm.effectiveDate} onChange={(value)=>setSalaryForm((form)=>({...form,effectiveDate:value}))}/><TextArea label="Revision Reason" value={salaryForm.reason} onChange={(value)=>setSalaryForm((form)=>({...form,reason:value}))}/><TextArea label="Remarks" value={salaryForm.remarks} onChange={(value)=>setSalaryForm((form)=>({...form,remarks:value}))}/></div>{salaryMutation.isError&&<p className="mt-3 text-sm font-bold text-red-600">{salaryMutation.error?.response?.data?.message||'Unable to update salary.'}</p>}<button disabled={salaryMutation.isPending} onClick={()=>salaryMutation.mutate({...salaryForm,revisedSalary:Number(salaryForm.revisedSalary)})} className="mt-4 rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-black text-white">{salaryMutation.isPending?'Saving...':'Save Salary Revision'}</button></FormSection><HistoryTable columns={['Effective Date','Previous','Revised','Change','Reason','Updated By']} rows={salaryRows.map((item)=>[item.effectiveDate,formatCurrency(item.previousSalary,item.salaryCurrency),formatCurrency(item.revisedSalary,item.salaryCurrency),`${Number(item.revisionPercentage)>=0?'+':''}${Number(item.revisionPercentage).toFixed(2)}%`,item.reason,item.updatedByName||'-'])} empty="No salary history is available." /></div>}
+    {tab === 'Employment & Notice' && <div className="space-y-4"><FormSection title="Employment Lifecycle" icon={Clock3}><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"><SelectField label="Employment Status" value={employmentForm.employmentStatus} onChange={(value)=>setEmploymentForm((form)=>({...form,employmentStatus:value,allowEarlyResignation:false}))} options={[{value:'ACTIVE',label:'Active'},{value:'SERVING_NOTICE',label:'Serving Notice'},{value:'RELIEVED',label:'Relieved'},{value:'INACTIVE',label:'Inactive'}]}/><Input label="Resignation Date" type="date" value={employmentForm.resignationDate} onChange={(value)=>setEmploymentForm((form)=>({...form,resignationDate:value,allowEarlyResignation:false}))}/><Input label="Notice Start Date" type="date" value={employmentForm.noticeStartDate} onChange={(value)=>setEmploymentForm((form)=>({...form,noticeStartDate:value}))}/><Input label="Last Working Day" type="date" value={employmentForm.lastWorkingDay} onChange={(value)=>setEmploymentForm((form)=>({...form,lastWorkingDay:value}))}/><TextArea label="Reason" value={employmentForm.reason} onChange={(value)=>setEmploymentForm((form)=>({...form,reason:value}))}/><TextArea label="Remarks" value={employmentForm.remarks} onChange={(value)=>setEmploymentForm((form)=>({...form,remarks:value}))}/></div>{employmentForm.employmentStatus==='SERVING_NOTICE'&&earlyResignationProjects.length>0&&<div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4"><p className="text-sm font-black text-amber-900">Cannot resign before completing 6 months on the active project.</p><p className="mt-1 text-sm font-semibold text-amber-800">Earliest allowed resignation date: {earliestResignationDate}. Active project{earlyResignationProjects.length>1?'s':''}: {earlyResignationProjects.map((item)=>item.projectName).join(', ')}.</p><label className="mt-3 flex items-start gap-2 text-sm font-bold text-amber-950"><input type="checkbox" checked={employmentForm.allowEarlyResignation} onChange={(event)=>setEmploymentForm((form)=>({...form,allowEarlyResignation:event.target.checked}))} className="mt-0.5 h-4 w-4 accent-violet-600"/>Allow resignation before 6 months for this resource</label></div>}{employmentMutation.isError&&<p className="mt-3 text-sm font-bold text-red-600">{employmentMutation.error?.response?.data?.message||'Unable to update employment status.'}</p>}<button disabled={employmentMutation.isPending||(employmentForm.employmentStatus==='SERVING_NOTICE'&&earlyResignationProjects.length>0&&!employmentForm.allowEarlyResignation)} onClick={()=>employmentMutation.mutate({...employmentForm,resignationDate:employmentForm.resignationDate||null,noticeStartDate:employmentForm.noticeStartDate||null,lastWorkingDay:employmentForm.lastWorkingDay||null})} className="mt-4 rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-black text-white disabled:cursor-not-allowed disabled:opacity-50">Save Employment Status</button></FormSection><HistoryTable columns={['Updated','Status','Resignation Date','Notice Start','Last Working Day','Reason','Early Override','Updated By']} rows={(employmentQuery.data||[]).map((item)=>[new Date(item.updatedAt).toLocaleString('en-IN'),item.employmentStatus.replaceAll('_',' '),item.resignationDate||'-',item.noticeStartDate||'-',item.lastWorkingDay||'-',item.reason||'-',item.earlyResignationOverride?'Yes':'No',item.updatedByName||'-'])} empty="No employment history is available." /></div>}
+    {tab === 'Documents' && <FormSection title="Documents" icon={Upload}><p className="text-sm font-semibold text-slate-500">Resource documents remain available through the existing document storage workflow.</p></FormSection>}
   </section>;
+}
+
+function HistoryTable({ columns, rows, empty }) {
+  return <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"><div className="overflow-x-auto"><table className="min-w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr>{columns.map((column)=><th key={column} className="whitespace-nowrap px-4 py-3">{column}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{rows.map((row,index)=><tr key={index}>{row.map((value,cell)=><td key={cell} className="whitespace-nowrap px-4 py-4 font-semibold">{value}</td>)}</tr>)}</tbody></table></div>{!rows.length&&<p className="p-8 text-center text-sm font-bold text-slate-500">{empty}</p>}</div>;
+}
+
+function allocationCalendarDays(rows) {
+  const ranges = rows.flatMap((item) => {
+    if (!item.allocationStartDate) return [];
+    const start = new Date(`${item.allocationStartDate}T00:00:00`);
+    const endValue = item.actualReleaseDate || new Date().toISOString().slice(0, 10);
+    const end = new Date(`${endValue}T00:00:00`);
+    return Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start ? [] : [[start, end]];
+  }).sort((left, right) => left[0] - right[0]);
+  const merged = [];
+  ranges.forEach(([start, end]) => {
+    const previous = merged.at(-1);
+    if (!previous || start > new Date(previous[1].getTime() + 86400000)) merged.push([start, end]);
+    else if (end > previous[1]) previous[1] = end;
+  });
+  return merged.reduce((days, [start, end]) => days + Math.floor((end - start) / 86400000) + 1, 0);
+}
+
+function addCalendarMonths(value, months) {
+  const [year, month, day] = String(value).split('-').map(Number);
+  const target = new Date(Date.UTC(year, month - 1 + months, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  return `${target.getUTCFullYear()}-${String(target.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}`;
 }
 
 function ResourcePlaceholderPage({ mode }) {

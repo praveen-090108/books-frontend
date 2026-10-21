@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { recordsApi } from '../../api/recordsApi.js';
 import { currencyApi } from '../../api/currencyApi.js';
 import { domainIndustriesApi } from '../../api/domainIndustriesApi.js';
@@ -44,6 +44,7 @@ import { fixedCostProjectProfitabilityApi } from '../../api/fixedCostProjectProf
 import { projectDocumentsApi } from '../../api/projectDocumentsApi.js';
 import { projectInvoicesApi } from '../../api/projectInvoicesApi.js';
 import { staffingSowsApi } from '../../api/staffingSowsApi.js';
+import { resourceLifecycleApi } from '../../api/resourceLifecycleApi.js';
 import { ConfirmDialog } from '../../components/ConfirmDialog.jsx';
 import { useAuthStore } from '../../store/authStore.js';
 import { hasPermission } from '../../utils/accessControl.js';
@@ -573,7 +574,13 @@ function StaffingPage() {
     queryKey: ['records', queryParams],
     queryFn: () => recordsApi.list(queryParams),
   });
-  const assignments = useMemo(() => (listQuery.data?.content || []).map(staffingAssignmentFromRecord), [listQuery.data]);
+  const baseAssignments = useMemo(() => (listQuery.data?.content || []).map(staffingAssignmentFromRecord), [listQuery.data]);
+  const billingQueries = useQueries({ queries: baseAssignments.map((assignment) => ({ queryKey: ['staffing-billing-summary', assignment.id], queryFn: () => resourceLifecycleApi.billingSummary(assignment.id) })) });
+  const assignments = useMemo(() => baseAssignments.map((assignment, index) => {
+    const summary = billingQueries[index]?.data;
+    if (!summary) return assignment;
+    return { ...assignment, selected: summary.activeResources, resources: `${summary.activeResources} Resource${summary.activeResources === 1 ? '' : 's'}`, billingAmount: Number(summary.currentMonthlyBilling || 0), billing: money(summary.currentMonthlyBilling, summary.currency), monthlyBilling: money(summary.currentMonthlyBilling, summary.currency), upcomingReleases: summary.upcomingReleases, closedResources: summary.closedResources };
+  }), [baseAssignments, billingQueries]);
   useEffect(() => { setPage(0); }, [search, status, sowStatus]);
   useEffect(() => { if (page > 0 && Number(listQuery.data?.totalPages || 0) <= page) setPage(Math.max(0, Number(listQuery.data?.totalPages || 1) - 1)); }, [listQuery.data?.totalPages, page]);
   const summary = useMemo(() => {
@@ -749,7 +756,7 @@ function FixedCostProjectsListPage() {
                     <div className="flex items-center gap-4">
                       <ProjectLogo project={row} />
                       <div className="min-w-0">
-                        <p className="font-black">{row.project}</p>
+                        <Link to={`/project/fixed-cost/${row.id}`} className="font-black text-blue-700 hover:underline">{row.project}</Link>
                         <p className="mt-1 text-sm font-semibold text-slate-600">{row.customer}</p>
                       </div>
                     </div>
@@ -826,6 +833,7 @@ function FixedCostProjectPage() {
   const resourcesQuery=useQuery({queryKey:['fixed-cost-project-options'],queryFn:fixedCostProjectsApi.options});
   const milestoneQuery=useQuery({queryKey:['project-milestones',id],queryFn:()=>projectMilestonesApi.list(id),enabled:Boolean(id)});
   const teamQuery=useQuery({queryKey:['fixed-cost-project-team',id],queryFn:()=>fixedCostProjectTeamApi.list(id),enabled:Boolean(id)});
+  const allocationsQuery=useQuery({queryKey:['project-resource-allocations',id],queryFn:()=>resourceLifecycleApi.projectAllocations(id),enabled:Boolean(id)});
   const profitabilityQuery=useQuery({queryKey:['fixed-cost-project-profitability',id],queryFn:()=>fixedCostProjectProfitabilityApi.calculate(id),enabled:Boolean(id)});
   const projectInvoicesQuery=useQuery({queryKey:['project-invoices',FIXED_COST_TYPE,id],queryFn:()=>projectInvoicesApi.list(FIXED_COST_TYPE,id),enabled:Boolean(id)});
   const refreshMilestones=()=>{queryClient.invalidateQueries({queryKey:['project-milestones',id]});queryClient.invalidateQueries({queryKey:['records',PROJECT_MODULE,FIXED_COST_TYPE,id]});};
@@ -975,7 +983,10 @@ function FixedCostProjectPage() {
       )}
 
       {activeTab === 'Team' && (
-        <ProjectTeamTable rows={teamRows} loading={teamQuery.isLoading} error={teamQuery.isError} message={teamMessage} onAdd={()=>setTeamModal({mode:'add'})} onView={(item)=>setTeamModal({mode:'view',item})} onRemove={(item)=>setTeamModal({mode:'remove',item})}/>
+        <div className="space-y-4">
+          <ProjectTeamTable rows={teamRows} loading={teamQuery.isLoading} error={teamQuery.isError} message={teamMessage} onAdd={()=>setTeamModal({mode:'add'})} onView={(item)=>setTeamModal({mode:'view',item})} onRemove={(item)=>setTeamModal({mode:'remove',item})}/>
+          <AllocationLifecyclePanel projectId={id} rows={allocationsQuery.data || []} onChanged={()=>{queryClient.invalidateQueries({queryKey:['project-resource-allocations',id]});queryClient.invalidateQueries({queryKey:['fixed-cost-project-team',id]});queryClient.invalidateQueries({queryKey:['fixed-cost-project-profitability',id]});}} />
+        </div>
       )}
 
       {activeTab === 'Documents' && <ProjectDocumentsPanel projectType={FIXED_COST_TYPE} projectId={id} />}
@@ -993,7 +1004,7 @@ function FixedCostProjectPage() {
         </Panel>
       )}
       {milestoneModal&&<MilestoneModal project={project} summary={milestoneQuery.data} modal={milestoneModal} onClose={()=>setMilestoneModal(null)} onSaved={(message)=>{setMilestoneModal(null);setMilestoneMessage(message);refreshMilestones();}}/>}
-      {teamModal&&<ProjectTeamModal project={project} modal={teamModal} employees={resourcesQuery.data?.employees||[]} assignments={teamRows} onClose={()=>setTeamModal(null)} onSaved={(message)=>{setTeamModal(null);setTeamMessage(message);queryClient.invalidateQueries({queryKey:['fixed-cost-project-team',id]});queryClient.invalidateQueries({queryKey:['fixed-cost-project-profitability',id]});queryClient.invalidateQueries({queryKey:['records',PROJECT_MODULE,FIXED_COST_TYPE,id]});}}/>}
+      {teamModal&&<ProjectTeamModal project={project} modal={teamModal} employees={resourcesQuery.data?.employees||[]} assignments={teamRows} onClose={()=>setTeamModal(null)} onSaved={(message)=>{setTeamModal(null);setTeamMessage(message);queryClient.invalidateQueries({queryKey:['fixed-cost-project-team',id]});queryClient.invalidateQueries({queryKey:['project-resource-allocations',id]});queryClient.invalidateQueries({queryKey:['fixed-cost-project-profitability',id]});queryClient.invalidateQueries({queryKey:['records',PROJECT_MODULE,FIXED_COST_TYPE,id]});}}/>}
     </section>
   );
 }
@@ -1006,7 +1017,7 @@ function ProjectTeamTable({rows,loading,error,message,onAdd,onView,onRemove}){
   {message&&<p className={`mb-4 rounded-lg p-3 text-sm font-bold ${message.includes('success')?'bg-emerald-50 text-emerald-700':'bg-amber-50 text-amber-700'}`}>{message}</p>}
   {loading&&<p className="py-10 text-center font-bold text-slate-500">Loading Project Team...</p>}{error&&<p className="py-10 text-center font-bold text-red-600">Unable to load Project Team.</p>}
   {!loading&&!error&&!shown.length&&<div className="grid min-h-44 place-items-center rounded-xl border border-dashed bg-slate-50 text-center"><div><p className="font-black">No team members have been assigned to this project yet.</p><button onClick={onAdd} className="mt-4 rounded-lg bg-red-600 px-4 py-2 text-sm font-black text-white">+ Add Team Member</button></div></div>}
-  {!!shown.length&&<><div className="overflow-x-auto"><table className="min-w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr>{['Resource','Role / Designation','Monthly Salary','Added Date','Removed Date','Status','Actions'].map((x)=><th key={x} className="px-4 py-3">{x}</th>)}</tr></thead><tbody className="divide-y">{shown.map((item)=><tr key={item.id}><td className="px-4 py-4"><button onClick={()=>onView(item)} className="font-black text-blue-700">{item.employeeName}</button></td><td className="px-4 py-4">{item.designation||'-'}</td><td className="whitespace-nowrap px-4 py-4 font-bold">{money(item.monthlySalary,item.salaryCurrency||'INR')}</td><td className="px-4 py-4">{formatDate(item.addedDate)}</td><td className="px-4 py-4">{item.removedDate?formatDate(item.removedDate):'-'}</td><td className="px-4 py-4"><Badge tone={item.status==='ACTIVE'?'green':'red'}>{item.status==='ACTIVE'?'Active':'Inactive'}</Badge></td><td className="px-4 py-4"><div className="flex gap-3"><button onClick={()=>onView(item)} className="font-bold text-blue-600">View</button>{item.status==='ACTIVE'&&<button onClick={()=>onRemove(item)} className="font-bold text-red-600">Remove from Project</button>}</div></td></tr>)}</tbody></table></div><div className="mt-4 flex justify-end border-t pt-4"><div className="rounded-lg bg-slate-50 px-5 py-3 text-right"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Total Active Employee Monthly Salary</p><p className="mt-1 text-lg font-black text-[#07164d]">{activeSalaryTotals}</p></div></div></>}
+  {!!shown.length&&<><div className="overflow-x-auto"><table className="min-w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr>{['Resource','Role / Designation','Monthly Salary','Added Date','Planned Release','Removed Date','Status','Actions'].map((x)=><th key={x} className="px-4 py-3">{x}</th>)}</tr></thead><tbody className="divide-y">{shown.map((item)=><tr key={item.id}><td className="px-4 py-4"><Link to={`/resources/${item.employeeId}`} className="font-black text-blue-700 hover:underline">{item.employeeName}</Link>{item.employmentStatus==='SERVING_NOTICE'&&<p className="mt-1 text-xs font-bold text-amber-700">Serving Notice{item.lastWorkingDay?` · Last day ${formatDate(item.lastWorkingDay)}`:''}</p>}</td><td className="px-4 py-4">{item.designation||'-'}</td><td className="whitespace-nowrap px-4 py-4 font-bold">{money(item.monthlySalary,item.salaryCurrency||'INR')}</td><td className="px-4 py-4">{formatDate(item.addedDate)}</td><td className="px-4 py-4">{item.plannedReleaseDate?formatDate(item.plannedReleaseDate):'-'}</td><td className="px-4 py-4">{item.removedDate?formatDate(item.removedDate):'-'}</td><td className="px-4 py-4"><Badge tone={item.status==='ACTIVE'?'green':'red'}>{item.status==='ACTIVE'?'Active':'Inactive'}</Badge></td><td className="px-4 py-4"><div className="flex gap-3"><button onClick={()=>onView(item)} className="font-bold text-blue-600">View</button>{item.status==='ACTIVE'&&<button onClick={()=>onRemove(item)} className="font-bold text-red-600">Remove from Project</button>}</div></td></tr>)}</tbody></table></div><div className="mt-4 flex justify-end border-t pt-4"><div className="rounded-lg bg-slate-50 px-5 py-3 text-right"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Total Active Employee Monthly Salary</p><p className="mt-1 text-lg font-black text-[#07164d]">{activeSalaryTotals}</p></div></div></>}
  </Panel>;
 }
 
@@ -1421,6 +1432,8 @@ function StaffingProjectDetailsPage() {
   const recordQuery = useQuery({ queryKey: ['records', PROJECT_MODULE, STAFFING_TYPE, id], queryFn: () => recordsApi.get({ module: PROJECT_MODULE, type: STAFFING_TYPE, id }), enabled: Boolean(id) });
   const invoicesQuery = useQuery({ queryKey: ['project-invoices', STAFFING_TYPE, id], queryFn: () => projectInvoicesApi.list(STAFFING_TYPE, id), enabled: Boolean(id) });
   const sowsQuery = useQuery({ queryKey: ['staffing-sows', id], queryFn: () => staffingSowsApi.list(id), enabled: Boolean(id) });
+  const allocationsQuery = useQuery({ queryKey: ['project-resource-allocations', id], queryFn: () => resourceLifecycleApi.projectAllocations(id), enabled: Boolean(id) });
+  const billingQuery = useQuery({ queryKey: ['staffing-billing-summary', Number(id)], queryFn: () => resourceLifecycleApi.billingSummary(id), enabled: Boolean(id) });
   const assignment = recordQuery.data ? staffingAssignmentFromRecord(recordQuery.data) : null;
   const currentSow = (sowsQuery.data || []).find((sow) => sow.current);
   const refresh = () => { setRenewOpen(false); queryClient.invalidateQueries({ queryKey: ['records'] }); queryClient.invalidateQueries({ queryKey: ['staffing-sows', id] }); };
@@ -1429,13 +1442,24 @@ function StaffingProjectDetailsPage() {
     {location.state?.message && <p className="rounded-lg bg-emerald-50 p-3 text-sm font-bold text-emerald-700">{location.state.message}</p>}
     {recordQuery.isLoading && <Panel><p className="py-10 text-center font-bold">Loading staffing project...</p></Panel>}
     {assignment && <>
-      <Panel><div className="grid gap-5 md:grid-cols-2 xl:grid-cols-6">{[['Customer', assignment.customer], ['Selected Resource', assignment.selectedResource], ['Working Resource', assignment.workingResource], ['Monthly Billing', money(assignment.billingAmount, assignment.currency)], ['Status', assignment.status], ['Close Date', assignment.closeDate]].map(([label, value]) => <StatBlock key={label} label={label} value={value} />)}</div></Panel>
+      <Panel><div className="grid gap-5 md:grid-cols-2 xl:grid-cols-6">{[['Customer', assignment.customer], ['Active Resources', billingQuery.data?.activeResources ?? assignment.selected], ['Working Resource', assignment.workingResource], ['Current Monthly Billing', money(billingQuery.data?.currentMonthlyBilling ?? assignment.billingAmount, billingQuery.data?.currency || assignment.currency)], ['Upcoming Releases', billingQuery.data?.upcomingReleases ?? 0], ['Closed Resources', billingQuery.data?.closedResources ?? 0]].map(([label, value]) => <StatBlock key={label} label={label} value={value} />)}</div></Panel>
       <Panel title="Current SOW" action={currentSow?.documentId && <button onClick={() => projectDocumentsApi.preview(STAFFING_TYPE, id, { id: currentSow.documentId, originalFileName: currentSow.documentName, mimeType: currentSow.documentMimeType })} className="text-sm font-black text-blue-600">View SOW</button>}><div className="grid gap-4 md:grid-cols-4"><InfoLine label="SOW Start Date" value={currentSow ? formatDate(currentSow.startDate) : assignment.startDate} /><InfoLine label="SOW End Date" value={currentSow ? formatDate(currentSow.endDate) : assignment.sowEndDate} /><InfoLine label="SOW Status" value={<Tag tone={currentSow?.status === 'EXPIRED' ? 'red' : currentSow?.status === 'EXPIRING_SOON' ? 'amber' : 'green'}>{String(currentSow?.status || sowDateStatus(assignment.sowEndDateValue).label).replaceAll('_', ' ')}</Tag>} /><InfoLine label="Signed SOW" value={currentSow?.documentName || 'Not attached'} /></div></Panel>
       <div className="flex gap-6 overflow-x-auto border-b">{['Overview', 'Invoices', 'Documents', 'SOW History'].map((tab) => <button key={tab} onClick={() => setActiveTab(tab)} className={`h-11 whitespace-nowrap border-b-2 text-sm font-black ${activeTab === tab ? 'border-red-600 text-red-600' : 'border-transparent text-slate-600'}`}>{tab}{tab === 'Invoices' ? ` (${invoicesQuery.data?.invoices?.length || 0})` : tab === 'SOW History' ? ` (${sowsQuery.data?.length || 0})` : ''}</button>)}</div>
-      {activeTab === 'Overview' ? <Panel title="Assignment Information"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{[['Technology', assignment.technology], ['Billing Type', assignment.billingType], ['Rate', assignment.rate], ['Status', assignment.status], ['SOW Start Date', assignment.startDate], ['SOW End Date', assignment.sowEndDate], ['Close Date', assignment.closeDate], ['Notice Period', assignment.noticePeriod], ['Comments', assignment.notes || '-']].map(([label, value]) => <InfoLine key={label} label={label} value={value} />)}</div></Panel> : activeTab === 'Invoices' ? <ProjectInvoicesPanel projectType={STAFFING_TYPE} projectId={id} data={invoicesQuery.data} loading={invoicesQuery.isLoading} error={invoicesQuery.isError} currency={assignment.currency} /> : activeTab === 'Documents' ? <ProjectDocumentsPanel projectType={STAFFING_TYPE} projectId={id} /> : <SowHistoryPanel projectId={id} rows={sowsQuery.data || []} loading={sowsQuery.isLoading} />}
+      {activeTab === 'Overview' ? <><Panel title="Assignment Information"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{[['Technology', assignment.technology], ['Billing Type', assignment.billingType], ['Rate', assignment.rate], ['Status', assignment.status], ['SOW Start Date', assignment.startDate], ['SOW End Date', assignment.sowEndDate], ['Close Date', assignment.closeDate], ['Notice Period', assignment.noticePeriod], ['Comments', assignment.notes || '-']].map(([label, value]) => <InfoLine key={label} label={label} value={value} />)}</div></Panel><AllocationLifecyclePanel projectId={id} rows={allocationsQuery.data || []} onChanged={()=>{queryClient.invalidateQueries({queryKey:['project-resource-allocations',id]});queryClient.invalidateQueries({queryKey:['staffing-billing-summary']});}} /></> : activeTab === 'Invoices' ? <ProjectInvoicesPanel projectType={STAFFING_TYPE} projectId={id} data={invoicesQuery.data} loading={invoicesQuery.isLoading} error={invoicesQuery.isError} currency={assignment.currency} /> : activeTab === 'Documents' ? <ProjectDocumentsPanel projectType={STAFFING_TYPE} projectId={id} /> : <SowHistoryPanel projectId={id} rows={sowsQuery.data || []} loading={sowsQuery.isLoading} />}
       <RenewSowModal assignment={renewOpen ? assignment : null} onClose={() => setRenewOpen(false)} onRenewed={refresh} />
     </>}
   </section>;
+}
+
+function AllocationLifecyclePanel({ projectId, rows, onChanged }) {
+  const [action, setAction] = useState(null);
+  const [form, setForm] = useState({ expectedReleaseDate: '', notificationDate: new Date().toISOString().slice(0,10), confirmationStatus: 'CONFIRMED', actualReleaseDate: '', lastBillingDate: '', reason: '', remarks: '' });
+  const mutation = useMutation({ mutationFn: ({ mode, allocationId, payload }) => mode === 'schedule' ? resourceLifecycleApi.scheduleRelease(projectId, allocationId, payload) : resourceLifecycleApi.closeAllocation(projectId, allocationId, payload), onSuccess: () => { setAction(null); onChanged?.(); } });
+  const active = rows.filter((item) => ['ACTIVE','PLANNED_RELEASE'].includes(item.allocationStatus));
+  const upcoming = rows.filter((item) => item.allocationStatus === 'PLANNED_RELEASE');
+  const closed = rows.filter((item) => ['RELEASED','COMPLETED','CLOSED'].includes(item.allocationStatus));
+  const section = (title, items) => <Panel title={`${title} (${items.length})`}>{!items.length?<p className="py-6 text-center text-sm font-bold text-slate-500">No resources in this section.</p>:<div className="overflow-x-auto"><table className="min-w-[900px] w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr>{['Resource','Role','Start','Planned Release','Actual Release','Status','Monthly Billing','Actions'].map((x)=><th key={x} className="px-3 py-3">{x}</th>)}</tr></thead><tbody className="divide-y">{items.map((item)=><tr key={item.id}><td className="px-3 py-3"><Link to={`/resources/${item.resourceId}`} className="font-black text-blue-700 hover:underline">{item.resourceName}</Link>{item.employmentStatus==='SERVING_NOTICE'&&<p className="mt-1 text-xs font-bold text-amber-700">Serving Notice{item.lastWorkingDay?` · Last day ${formatDate(item.lastWorkingDay)}`:''}</p>}</td><td className="px-3 py-3">{item.roleDesignation||'-'}</td><td className="px-3 py-3">{formatDate(item.allocationStartDate)}</td><td className="px-3 py-3">{item.plannedReleaseDate?formatDate(item.plannedReleaseDate):'-'}</td><td className="px-3 py-3">{item.actualReleaseDate?formatDate(item.actualReleaseDate):'-'}</td><td className="px-3 py-3"><Badge tone={item.allocationStatus==='ACTIVE'?'green':item.allocationStatus==='PLANNED_RELEASE'?'amber':'slate'}>{item.allocationStatus.replaceAll('_',' ')}</Badge></td><td className="px-3 py-3 font-bold">{money(item.monthlyBilling,item.billingCurrency)}</td><td className="px-3 py-3"><div className="flex gap-3">{['ACTIVE','PLANNED_RELEASE'].includes(item.allocationStatus)&&<><button onClick={()=>setAction({mode:'schedule',item})} className="font-bold text-blue-600">Schedule Release</button><button onClick={()=>setAction({mode:'close',item})} className="font-bold text-red-600">Close Allocation</button></>}</div></td></tr>)}</tbody></table></div>}</Panel>;
+  return <div className="space-y-4">{section('Active Resources',active.filter((item)=>item.allocationStatus==='ACTIVE'))}{section('Upcoming Releases',upcoming)}{section('Closed / Released Resources',closed)}{action&&<div className="fixed inset-0 z-50 grid place-items-center bg-[#06134a]/60 p-4"><div className="w-full max-w-xl rounded-xl bg-white"><div className="flex items-center justify-between border-b p-5"><div><h2 className="text-xl font-black">{action.mode==='schedule'?'Schedule Resource Release':'Close Resource Allocation'}</h2><p className="mt-1 text-sm font-semibold text-slate-500">{action.item.resourceName} · {action.item.projectName}</p></div><button onClick={()=>setAction(null)}><X className="h-5 w-5"/></button></div><div className="grid gap-4 p-5 md:grid-cols-2">{action.mode==='schedule'?<><ProjectLabel label="Expected Release Date" required><input type="date" value={form.expectedReleaseDate} onChange={(e)=>setForm({...form,expectedReleaseDate:e.target.value})} className="h-11 w-full rounded-lg border px-3"/></ProjectLabel><ProjectLabel label="Release Status" required><select value={form.confirmationStatus} onChange={(e)=>setForm({...form,confirmationStatus:e.target.value})} className="h-11 w-full rounded-lg border px-3"><option value="TENTATIVE">Tentative</option><option value="CONFIRMED">Confirmed</option><option value="CANCELLED">Cancelled</option></select></ProjectLabel></>:<><ProjectLabel label="Actual Release Date" required><input type="date" value={form.actualReleaseDate} onChange={(e)=>setForm({...form,actualReleaseDate:e.target.value})} className="h-11 w-full rounded-lg border px-3"/></ProjectLabel><ProjectLabel label="Actual Last Billing Date" required><input type="date" value={form.lastBillingDate} onChange={(e)=>setForm({...form,lastBillingDate:e.target.value})} className="h-11 w-full rounded-lg border px-3"/></ProjectLabel></>}<ProjectLabel label="Reason"><input value={form.reason} onChange={(e)=>setForm({...form,reason:e.target.value})} className="h-11 w-full rounded-lg border px-3"/></ProjectLabel><ProjectLabel label="Remarks"><input value={form.remarks} onChange={(e)=>setForm({...form,remarks:e.target.value})} className="h-11 w-full rounded-lg border px-3"/></ProjectLabel>{mutation.isError&&<p className="md:col-span-2 text-sm font-bold text-red-600">{mutation.error?.response?.data?.message||'Unable to save allocation.'}</p>}</div><div className="flex justify-end gap-3 border-t p-4"><button onClick={()=>setAction(null)} className="h-10 rounded-lg border px-5 font-black">Cancel</button><button disabled={mutation.isPending} onClick={()=>mutation.mutate({mode:action.mode,allocationId:action.item.id,payload:action.mode==='schedule'?{expectedReleaseDate:form.expectedReleaseDate||null,notificationDate:form.notificationDate||null,confirmationStatus:form.confirmationStatus,reason:form.reason,remarks:form.remarks}:{actualReleaseDate:form.actualReleaseDate||null,lastBillingDate:form.lastBillingDate||null,reason:form.reason,remarks:form.remarks}})} className="h-10 rounded-lg bg-red-600 px-5 font-black text-white">Save</button></div></div></div>}</div>;
 }
 
 function ProjectInvoicesPanel({ data, loading, error, currency = 'INR' }) {
@@ -1690,19 +1714,25 @@ function ProjectPagination({ data, page, pageSize, onPageChange, onPageSizeChang
 
 function StaffingTable({ assignments = [], pageData, page, pageSize, onPageChange, onPageSizeChange, onDelete, onRenew, canEdit = false }) {
   const [openMenuId, setOpenMenuId] = useState(null);
+  const [collapsedGroups, setCollapsedGroups] = useState(() => new Set());
   const customerGroups = useMemo(() => {
     const groups = new Map();
     assignments.forEach((assignment) => {
       const key = customerGroupKey(assignment.customer);
-      const group = groups.get(key) || { key, customer: assignment.customer.trim(), assignments: [], resources: 0, billing: 0, currencies: new Set() };
+      const group = groups.get(key) || { key, customer: assignment.customer.trim(), assignments: [], activeResourceNames: new Set(), billing: 0, currencies: new Set() };
       group.assignments.push(assignment);
-      group.resources += Number(assignment.selected || 1);
+      if (Number(assignment.selected || 0) > 0) group.activeResourceNames.add(String(assignment.selectedResource || '').trim().toLowerCase());
       group.billing += Number(assignment.billingAmount || 0);
       group.currencies.add(String(assignment.currency || 'INR').trim().slice(0, 3).toUpperCase());
       groups.set(key, group);
     });
-    return [...groups.values()];
+    return [...groups.values()].map((group) => ({ ...group, resources: group.activeResourceNames.size }));
   }, [assignments]);
+  const toggleGroup = (groupKey) => setCollapsedGroups((previous) => {
+    const next = new Set(previous);
+    if (next.has(groupKey)) next.delete(groupKey); else next.add(groupKey);
+    return next;
+  });
   const groupBilling = (group) => {
     if (group.currencies.size === 1) return formatCurrency(group.billing, [...group.currencies][0]);
     return [...group.currencies].map((currency) => {
@@ -1738,16 +1768,21 @@ function StaffingTable({ assignments = [], pageData, page, pageSize, onPageChang
             ))}
           </tr>
         </thead>
-        {customerGroups.map((group) => (
+        {customerGroups.map((group) => {
+          const collapsed = collapsedGroups.has(group.key);
+          const bodyId = `staffing-customer-${String(group.key).replace(/[^a-z0-9_-]/gi, '-')}`;
+          return (
           <tbody key={group.key} className="divide-y divide-slate-100">
             <tr className="bg-white">
               <td className="px-4 py-4 font-black">
                 <div className="flex items-center gap-3">
-                  <span className="text-red-600">⌄</span>
+                  <button type="button" aria-expanded={!collapsed} aria-controls={bodyId} aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${group.customer}`} onClick={() => toggleGroup(group.key)} className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-red-600 transition hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300">
+                    <ChevronDown className={`h-4 w-4 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
+                  </button>
                   <CompanyMark name={group.customer} />
                   <div>
                     <p className="font-black">{group.customer}</p>
-                    <p className="text-xs font-bold text-slate-500">{group.resources} Resource{group.resources === 1 ? '' : 's'}</p>
+                    <p className="text-xs font-bold text-slate-500">{group.resources} Active Resource{group.resources === 1 ? '' : 's'}</p>
                   </div>
                 </div>
               </td>
@@ -1755,9 +1790,9 @@ function StaffingTable({ assignments = [], pageData, page, pageSize, onPageChang
               <td className="whitespace-nowrap px-4 py-4 font-black text-red-600">{groupBilling(group)}</td>
               <td colSpan={10} />
             </tr>
-            {group.assignments.map((assignment) => <tr key={assignment.id} className="hover:bg-slate-50">
-              <td className="px-4 py-3"><div className="flex items-center gap-3"><Avatar name={assignment.selectedResource} /><div><p className="font-black">{assignment.selectedResource}</p><p className="text-xs font-bold text-slate-500">{assignment.experience}</p></div></div></td>
-              <td className="px-4 py-3 font-semibold">{assignment.selectedResource}</td><td className="px-4 py-3 font-semibold">{assignment.workingResource}</td><td className="px-4 py-3 font-semibold">{assignment.rate}</td><td className="px-4 py-3 font-semibold">{assignment.currency}</td><td className="px-4 py-3 font-semibold">{assignment.monthlyBilling}</td><td className="px-4 py-3 font-semibold">{assignment.startDate}</td><td className="px-4 py-3 font-semibold">{assignment.sowEndDate}</td><td className="px-4 py-3 font-semibold">{assignment.closeDate}</td><td className="px-4 py-3"><Tag tone={assignment.status === 'Active' ? 'green' : assignment.status === 'Hold' ? 'amber' : 'red'}>{assignment.status}</Tag></td><td className="px-4 py-3"><Tag tone={sowDateStatus(assignment.sowEndDateValue).tone}>{sowDateStatus(assignment.sowEndDateValue).label}</Tag></td><td className="px-4 py-3"><Tag tone="blue">{assignment.technology}</Tag></td>
+            {!collapsed && group.assignments.map((assignment, index) => <tr id={index === 0 ? bodyId : undefined} key={assignment.id} className="hover:bg-slate-50">
+              <td className="px-4 py-3"><div className="flex items-center gap-3"><Avatar name={assignment.selectedResource} /><div><Link to={`/project/staffing/${assignment.id}`} className="font-black text-blue-700 hover:underline">{assignment.selectedResource}</Link><p className="text-xs font-bold text-slate-500">{assignment.experience}</p></div></div></td>
+              <td className="px-4 py-3 font-semibold"><Link to={`/project/staffing/${assignment.id}`} className="text-blue-700 hover:underline">{assignment.selectedResource}</Link></td><td className="px-4 py-3 font-semibold"><Link to={`/project/staffing/${assignment.id}`} className="text-blue-700 hover:underline">{assignment.workingResource}</Link></td><td className="px-4 py-3 font-semibold">{assignment.rate}</td><td className="px-4 py-3 font-semibold">{assignment.currency}</td><td className="px-4 py-3 font-semibold">{assignment.monthlyBilling}</td><td className="px-4 py-3 font-semibold">{assignment.startDate}</td><td className="px-4 py-3 font-semibold">{assignment.sowEndDate}</td><td className="px-4 py-3 font-semibold">{assignment.closeDate}</td><td className="px-4 py-3"><Tag tone={assignment.status === 'Active' ? 'green' : assignment.status === 'Hold' ? 'amber' : 'red'}>{assignment.status}</Tag></td><td className="px-4 py-3"><Tag tone={sowDateStatus(assignment.sowEndDateValue).tone}>{sowDateStatus(assignment.sowEndDateValue).label}</Tag></td><td className="px-4 py-3"><Tag tone="blue">{assignment.technology}</Tag></td>
               <td className="relative px-4 py-3">
                 <button type="button" onClick={() => setOpenMenuId((current) => current === assignment.id ? null : assignment.id)} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white"><MoreVertical className="h-4 w-4" /></button>
                 {openMenuId === assignment.id && (
@@ -1771,7 +1806,7 @@ function StaffingTable({ assignments = [], pageData, page, pageSize, onPageChang
               </td>
             </tr>)}
           </tbody>
-        ))}
+        );})}
       </table>
       <ProjectPagination data={pageData} page={page} pageSize={pageSize} onPageChange={onPageChange} onPageSizeChange={onPageSizeChange} noun="assignments" />
     </div>
