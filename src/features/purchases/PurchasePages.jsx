@@ -669,7 +669,7 @@ export function PurchaseOverviewPage() {
   ];
 
   return (
-    <section className="space-y-6">
+    <section className="iral-dashboard-theme space-y-6">
       {overviewQuery.isError && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700">Purchase overview could not be loaded. Please verify the backend connection.</div>}
       <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>

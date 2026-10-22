@@ -38,7 +38,7 @@ export function normalizeApiError(error) {
   const message = timedOut
     ? 'The request took too long. Please check your connection and try again.'
     : networkFailure
-      ? "We couldn't connect to IntelliaTech Books. Please check that the service is running and try again."
+      ? "We couldn't connect to IRAL. Please check that the service is running and try again."
       : serverMessage || fallbackMessages[status] || (status >= 500 ? fallbackMessages[500] : 'The request could not be completed.');
   return {
     status,

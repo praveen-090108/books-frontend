@@ -25,8 +25,19 @@ input:is([type='date'], [type='datetime-local'], [type='month']):disabled::-webk
 }
 
 :root {
+  --iral-primary: #0866ff;
+  --iral-secondary: #7c3aed;
+  --iral-cyan: #16c7e8;
+  --iral-navy: #101b46;
+  --iral-deep-navy: #071638;
+  --iral-background: #f7f9ff;
+  --iral-surface: #ffffff;
+  --iral-border: #e6ebf5;
+  --iral-text: #101b46;
+  --iral-text-secondary: #64748b;
+  --iral-gradient: linear-gradient(100deg, #0866ff 0%, #7c3aed 100%);
   color: #172033;
-  background: #f7f8fb;
+  background: var(--iral-background);
   font-family: Inter, "Inter var", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 14px;
 }
@@ -36,6 +47,60 @@ body {
   min-width: 320px;
   font-synthesis: none;
   text-rendering: geometricPrecision;
+}
+
+/* IRAL platform theme. Functional success, warning and danger indicators keep
+   their semantic colors; only interactive primary controls are re-themed. */
+button.bg-red-600:not([aria-label="Notifications"]),
+a.bg-red-600,
+button[class*="from-red-600"][class*="to-red-500"],
+a[class*="from-red-600"][class*="to-red-500"] {
+  border-color: transparent !important;
+  background: var(--iral-gradient) !important;
+  color: #fff !important;
+  box-shadow: 0 10px 24px rgb(8 102 255 / 18%);
+}
+
+button.bg-red-600:not([aria-label="Notifications"]):hover,
+a.bg-red-600:hover {
+  filter: brightness(.96);
+}
+
+.iral-logo-wordmark {
+  object-position: left center;
+}
+
+/* Shared visual language for module dashboards. Semantic danger, overdue and
+   negative-value badges stay red; ordinary dashboard actions use IRAL blue. */
+.iral-dashboard-theme a.text-red-600,
+.iral-dashboard-theme button.text-red-600 {
+  color: var(--iral-primary) !important;
+}
+
+.iral-dashboard-theme a.border-red-200,
+.iral-dashboard-theme a.border-red-300,
+.iral-dashboard-theme a.border-red-400,
+.iral-dashboard-theme button.border-red-200,
+.iral-dashboard-theme button.border-red-300,
+.iral-dashboard-theme button.border-red-400 {
+  border-color: #bfdbfe !important;
+}
+
+.iral-dashboard-theme a.hover\:bg-red-50:hover,
+.iral-dashboard-theme button.hover\:bg-red-50:hover {
+  background-color: #eff6ff !important;
+}
+
+.iral-dashboard-theme .lead-stat-icon--red,
+.iral-dashboard-theme .lead-stat-icon--rose,
+.iral-dashboard-theme .contact-stat-icon--red {
+  background: linear-gradient(135deg, #eff6ff, #f3e8ff) !important;
+  color: var(--iral-primary) !important;
+}
+
+.iral-dashboard-theme article,
+.iral-dashboard-theme > section {
+  --dashboard-accent-shadow: 0 14px 35px rgb(37 74 180 / 7%);
 }
 
 * {
@@ -775,4 +840,15 @@ main :is(.overflow-x-auto, [class*="overflow-x-auto"]) {
   .company-info-row {
     grid-template-columns: 125px minmax(0, 1fr);
   }
+}
+html { scroll-behavior: smooth; }
+
+@keyframes zunoRise {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }

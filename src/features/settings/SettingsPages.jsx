@@ -60,9 +60,9 @@ const defaultOrganization = {
 };
 
 const defaultBranding = {
-  brandName: 'IntelliaTech Books',
-  primaryColor: '#dc2626',
-  documentFooter: 'Growth. Insights. Success.',
+  brandName: 'IRAL',
+  primaryColor: '#0866FF',
+  documentFooter: 'All Your Business. One Platform.',
   logoUrl: '',
 };
 
@@ -558,6 +558,14 @@ export function OrganizationBrandingPage() {
     uploadMutation.mutate(logoFile);
   }
 
+  function handleRemoveLogo() {
+    const nextForm = { ...form, logoUrl: '' };
+    setForm(nextForm);
+    setLogoFile(null);
+    successMessageRef.current = 'Organization logo removed. IRAL is now used as the default.';
+    mutation.mutate(brandingPayload(nextForm));
+  }
+
   return (
     <section className="space-y-6">
       <PageTitle title="Branding" subtitle="Customize how your brand appears across invoices and reports." />
@@ -605,6 +613,12 @@ export function OrganizationBrandingPage() {
                     <UploadCloud className="h-4 w-4" />
                     {uploadMutation.isPending ? 'Uploading...' : 'Upload Logo'}
                   </button>
+                  {form.logoUrl && (
+                    <button type="button" onClick={handleRemoveLogo} disabled={mutation.isPending || uploadMutation.isPending} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-sm font-black text-slate-700 hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-60">
+                      <Trash2 className="h-4 w-4" />
+                      Remove Logo
+                    </button>
+                  )}
                 </div>
                 {logoFile && <p className="mt-3 text-xs font-bold text-[#06134a]">Selected: {logoFile.name}</p>}
               </div>

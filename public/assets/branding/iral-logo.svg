@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 102" role="img" aria-labelledby="title desc">
+  <title id="title">IRAL</title><desc id="desc">IRAL — All Your Business. One Platform.</desc>
+  <defs><linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#16C7E8"/><stop offset=".48" stop-color="#0866FF"/><stop offset="1" stop-color="#7C3AED"/></linearGradient></defs>
+  <circle cx="24" cy="13" r="8" fill="url(#accent)"/>
+  <path fill="#101B46" d="M16 31h17v48H16zM45 31h16v8c6-7 13-10 22-9v17c-9-1-16 2-22 9v23H45zM118 31h17v48h-17v-7c-5 6-12 9-20 9-14 0-25-11-25-26s11-26 25-26c8 0 15 3 20 9zm-17 35c10 0 17-6 17-11s-7-11-17-11c-7 0-12 5-12 11s5 11 12 11zM148 12h17v67h-17z"/>
+  <path d="M177 79V49c0-7 6-13 13-13h38v15c0 16-13 28-28 28z" fill="url(#accent)"/>
+  <path d="M177 79l51-43v15c0 16-13 28-28 28z" fill="#7C3AED" opacity=".72"/>
+  <text x="16" y="98" fill="#64748B" font-family="Inter,Arial,sans-serif" font-size="12" letter-spacing=".8">All Your Business. One Platform.</text>
+</svg>

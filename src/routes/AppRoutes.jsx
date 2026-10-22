@@ -63,14 +63,15 @@ import {
 import { LeadReportsPage } from '../features/leads/LeadReportsPage.jsx';
 import { LeadEntityFormPage } from '../features/leads/LeadEntityFormPage.jsx';
 import { LeadDetailsPage } from '../features/leads/LeadDetailsPage.jsx';
-import { canAccessModule, firstAccessiblePath, hasPermission, moduleForPath } from '../utils/accessControl.js';
+import { canAccessModule, hasPermission, moduleForPath } from '../utils/accessControl.js';
+import { LandingPage } from '../features/landing/LandingPage.jsx';
 
 function RequireAuth({ children, roles }) {
   const location = useLocation();
   const { user } = useAuthStore();
 
   if (!user) {
-    return <Navigate to="/login" replace state={{ from: location }} />;
+    return <Navigate to="/sign-in" replace state={{ from: location }} />;
   }
 
   if (roles?.length && !roles.includes(user.role)) {
@@ -89,19 +90,15 @@ function RequirePermission({ children, permission }) {
   return hasPermission(user, permission) ? children : <SettingsAccessDeniedPage />;
 }
 
-function PermissionLanding() {
-  const { user } = useAuthStore();
-  return <Navigate to={firstAccessiblePath(user)} replace />;
-}
-
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/login" element={<LoginPage />} />
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/login" element={<LandingPage />} />
+      <Route path="/sign-in" element={<LoginPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
-        <Route index element={<PermissionLanding />} />
         <Route path="/profile" element={<UserProfilePage />} />
         <Route path="/dashboard" element={<RequirePermission permission="DASHBOARD_OVERVIEW_VIEW"><DashboardPage /></RequirePermission>} />
         <Route path="/lead-management" element={<Navigate to="/lead-management/dashboard" replace />} />
@@ -241,7 +238,7 @@ export function AppRoutes() {
         <Route path="/settings/irp" element={<RequireAuth roles={['admin']}><IrpSettingsPage /></RequireAuth>} />
         <Route path="/settings/access-denied" element={<SettingsAccessDeniedPage />} />
       </Route>
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }

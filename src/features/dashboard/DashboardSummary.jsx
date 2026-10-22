@@ -73,12 +73,12 @@ function Sparkline({ points }) {
     <svg className="h-14 w-full" viewBox="0 0 100 56" preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <linearGradient id="sparkFill" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stopColor="#dc2626" stopOpacity="0.22" />
-          <stop offset="100%" stopColor="#dc2626" stopOpacity="0" />
+          <stop offset="0%" stopColor="#0866ff" stopOpacity="0.22" />
+          <stop offset="100%" stopColor="#7c3aed" stopOpacity="0" />
         </linearGradient>
       </defs>
       <polygon points={`0,56 ${coords} 100,56`} fill="url(#sparkFill)" />
-      <polyline points={coords} fill="none" stroke="#dc2626" strokeLinecap="round" strokeWidth="2.2" />
+      <polyline points={coords} fill="none" stroke="#315be8" strokeLinecap="round" strokeWidth="2.2" />
     </svg>
   );
 }
@@ -170,9 +170,9 @@ export function DashboardSummary() {
     : `Cash outflow exceeds inflow by ${formatCurrency(Math.abs(cashNet))} for the selected period.`;
 
   return (
-    <section className="space-y-4 text-sm text-[#06134a]">
+    <section className="iral-dashboard-theme space-y-4 text-sm text-[#06134a]">
       {dashboardQuery.isLoading && <div className="rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-bold text-blue-700">Loading dashboard data...</div>}
-      {dashboardQuery.isError && <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-700">Live data could not be loaded. Start IntelliaTech Books and check the backend log if the problem continues.</div>}
+      {dashboardQuery.isError && <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-700">Live data could not be loaded. Start IRAL and check the backend log if the problem continues.</div>}
       <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <h1 className="text-2xl font-black leading-tight text-[#06134a]">Welcome back, Praveen!</h1>
@@ -185,7 +185,7 @@ export function DashboardSummary() {
         {dynamicSummaryCards.map((stat) => (
           <article key={stat.label} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-start gap-4">
-              <div className="grid h-[50px] w-[50px] shrink-0 place-items-center rounded-full bg-red-600 text-white shadow-lg shadow-red-100">
+              <div className="grid h-[50px] w-[50px] shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-blue-500 to-violet-600 text-white shadow-lg shadow-blue-100">
                 <stat.icon className="h-6 w-6" />
               </div>
               <div className="min-w-0 flex-1">
@@ -236,7 +236,7 @@ export function DashboardSummary() {
         <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h3 className="text-base font-black text-[#06134a]">Business Health</h3>
           <div className="mx-auto mt-8 h-32 w-52 overflow-hidden">
-            <div className="relative h-52 w-52 rounded-full border-[22px] border-slate-100 border-b-transparent border-l-red-500 border-r-slate-100 border-t-red-500">
+            <div className="relative h-52 w-52 rounded-full border-[22px] border-slate-100 border-b-transparent border-l-blue-500 border-r-slate-100 border-t-violet-500">
               <div className="absolute inset-0 grid place-items-center pt-12">
                 <p className="text-2xl font-black">{Math.max(0, Math.min(100, 100 - Number(dashboard?.overdueInvoices || 0) * 5))}%</p>
                 <p className="mt-1 text-sm font-bold">Business health</p>
@@ -257,7 +257,7 @@ export function DashboardSummary() {
               </div>
             ))}
           </div>
-          <Link to="/reports/sales" className="mt-6 grid h-11 w-full place-items-center rounded-lg border border-red-400 bg-white text-sm font-bold text-red-600 hover:bg-red-50">
+          <Link to="/reports/sales" className="mt-6 grid h-11 w-full place-items-center rounded-lg border border-blue-300 bg-white text-sm font-bold text-blue-600 hover:bg-blue-50">
             View Health Details
           </Link>
         </article>
@@ -267,7 +267,7 @@ export function DashboardSummary() {
             <h3 className="text-base font-black text-[#06134a]">Business Snapshot</h3>
             <span className="text-xs font-bold text-slate-500">Live</span>
           </div>
-          <div className="mt-5 rounded-xl bg-gradient-to-br from-red-600 to-red-700 p-5 text-white shadow-lg shadow-red-100">
+          <div className="mt-5 rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-700 p-5 text-white shadow-lg shadow-blue-100">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-sm font-semibold text-white/80">Net Profit</p>
@@ -284,13 +284,13 @@ export function DashboardSummary() {
               ['Sales Records', dashboard?.totalSalesRecords || 0, '/sales/invoices'],
               ['Purchase Records', dashboard?.totalPurchaseRecords || 0, '/purchases/bills'],
             ].map(([name, value, to]) => (
-              <Link key={name} to={to} className="rounded-lg border border-slate-200 p-3 hover:border-red-200 hover:bg-red-50">
+              <Link key={name} to={to} className="rounded-lg border border-slate-200 p-3 hover:border-blue-200 hover:bg-blue-50">
                 <p className="text-xs font-semibold text-slate-500">{name}</p>
                 <p className="mt-1 text-lg font-black text-[#06134a]">{value}</p>
               </Link>
             ))}
           </div>
-          <Link to="/banking" className="mt-4 flex h-10 items-center justify-center gap-2 rounded-lg border border-red-200 text-sm font-bold text-red-600 hover:bg-red-50">
+          <Link to="/banking" className="mt-4 flex h-10 items-center justify-center gap-2 rounded-lg border border-blue-200 text-sm font-bold text-blue-600 hover:bg-blue-50">
             <Landmark className="h-4 w-4" /> Banking
           </Link>
         </article>
@@ -323,12 +323,12 @@ export function DashboardSummary() {
         <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-black">Recent Transactions</h3>
-            <button className="text-sm font-bold text-red-600">View All</button>
+            <button className="text-sm font-bold text-blue-600">View All</button>
           </div>
           <div className="mt-4 space-y-4">
             {dashboardTransactions.map(([id, label, amount, date, status]) => (
               <div key={id} className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-3 text-sm">
-                <span className="grid h-8 w-8 place-items-center rounded-lg bg-red-50 text-red-600">
+                <span className="grid h-8 w-8 place-items-center rounded-lg bg-blue-50 text-blue-600">
                   <FileBarChart2 className="h-4 w-4" />
                 </span>
                 <div className="min-w-0">
@@ -354,8 +354,8 @@ export function DashboardSummary() {
           <h3 className="text-base font-black">Quick Actions</h3>
           <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3">
             {quickActions.map(([label, Icon, to]) => (
-              <Link key={label} to={to} className="grid h-24 place-items-center rounded-lg border border-slate-200 bg-white p-3 text-center text-sm font-bold hover:border-red-200 hover:bg-red-50">
-                <Icon className="h-8 w-8 text-red-600" />
+              <Link key={label} to={to} className="grid h-24 place-items-center rounded-lg border border-slate-200 bg-white p-3 text-center text-sm font-bold hover:border-blue-200 hover:bg-blue-50">
+                <Icon className="h-8 w-8 text-blue-600" />
                 <span>{label}</span>
               </Link>
             ))}
@@ -365,7 +365,7 @@ export function DashboardSummary() {
 
       <div className="grid gap-5 xl:grid-cols-[1fr_0.8fr_1fr]">
         <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="flex items-center gap-2 text-sm font-black"><BadgeIndianRupee className="h-4 w-4 text-red-600" /> AI Business Insight</h3>
+          <h3 className="flex items-center gap-2 text-sm font-black"><BadgeIndianRupee className="h-4 w-4 text-blue-600" /> AI Business Insight</h3>
           <p className="mt-4 max-w-2xl text-sm leading-6 text-slate-600">
             {insight}
           </p>
@@ -373,8 +373,8 @@ export function DashboardSummary() {
         <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h3 className="text-sm font-black">Upcoming Reminders</h3>
           <div className="mt-3 divide-y divide-slate-200 text-sm">
-            <Link to="/sales/invoices" className="flex justify-between py-3 hover:text-red-600"><span>Overdue invoice follow-up</span><span className="font-bold">{dashboard?.overdueInvoices || 0}</span></Link>
-            <Link to="/purchases/bills" className="flex justify-between py-3 hover:text-red-600"><span>Outstanding payables</span><span className="font-bold">{formatCurrency(cashOutflow)}</span></Link>
+            <Link to="/sales/invoices" className="flex justify-between py-3 hover:text-blue-600"><span>Overdue invoice follow-up</span><span className="font-bold">{dashboard?.overdueInvoices || 0}</span></Link>
+            <Link to="/purchases/bills" className="flex justify-between py-3 hover:text-blue-600"><span>Outstanding payables</span><span className="font-bold">{formatCurrency(cashOutflow)}</span></Link>
           </div>
         </article>
         <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">

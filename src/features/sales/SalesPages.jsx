@@ -2540,7 +2540,7 @@ function apiErrorMessage(error, fallback) {
     .map(([field, message]) => `${field}: ${message}`)
     .join('; ');
   if (validationDetails) return `${response?.message || 'Validation failed'}: ${validationDetails}`;
-  if (error?.code === 'ERR_NETWORK') return 'Backend API is not reachable. Restart IntelliaTech Books and try again.';
+  if (error?.code === 'ERR_NETWORK') return 'Backend API is not reachable. Restart IRAL and try again.';
   return response?.message || error?.message || fallback;
 }
 
@@ -3552,7 +3552,7 @@ export function SalesOverviewPage() {
   ];
 
   return (
-    <section className="space-y-5">
+    <section className="iral-dashboard-theme space-y-5">
       {overviewQuery.isError && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700">Sales overview could not be loaded. Please verify the backend connection.</div>}
       <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>

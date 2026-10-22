@@ -77,7 +77,7 @@ export function makeRecordPayload({ module, type, titlePrefix = '' }) {
     referenceNumber: '',
     paymentMode: type === 'payments' || type === 'expenses' ? 'Bank Transfer' : '',
     ownerName: 'Praveen Admin',
-    notes: `${titlePrefix || 'Created'} from IntelliaTech Books UI`,
+    notes: `${titlePrefix || 'Created'} from IRAL UI`,
   };
 }
 

@@ -15,6 +15,7 @@ import {
   Filter,
   Gauge,
   Globe2,
+  List,
   LayoutGrid,
   Milestone,
   MoreVertical,
@@ -466,7 +467,7 @@ function ProjectOverviewPage() {
   const refresh = () => Promise.all([fixedQuery.refetch(), staffingQuery.refetch(), resourcesQuery.refetch()]);
 
   return (
-    <section className="space-y-5 text-[#06134a]">
+    <section className="iral-dashboard-theme space-y-5 text-[#06134a]">
       <PageTitle
         title="Project Overview"
         subtitle="Get a complete overview of your projects, resources and revenue."
@@ -562,6 +563,7 @@ function StaffingPage() {
   const [sowStatus, setSowStatus] = useState('');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
+  const [viewMode, setViewMode] = useState('list');
   const today = new Date();
   const inThirtyDays = new Date(today); inThirtyDays.setDate(inThirtyDays.getDate() + 30);
   const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1);
@@ -632,14 +634,19 @@ function StaffingPage() {
           <button onClick={() => { setSearch(''); setStatus(''); setSowStatus(''); }} className="h-10 rounded-lg border border-slate-200 px-4 text-sm font-black">Reset</button>
           <div className="ml-auto flex gap-3">
             <ActionButton icon={Download}>Export</ActionButton>
-            <button className="grid h-10 w-10 place-items-center rounded-lg border border-slate-200"><LayoutGrid className="h-4 w-4" /></button>
+            <div className="flex rounded-lg border border-slate-200 bg-white p-1" aria-label="Staffing project view">
+              <button type="button" onClick={() => setViewMode('list')} aria-label="List view" aria-pressed={viewMode === 'list'} className={`grid h-8 w-8 place-items-center rounded-md transition ${viewMode === 'list' ? 'bg-red-600 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-50'}`}><List className="h-4 w-4" /></button>
+              <button type="button" onClick={() => setViewMode('grid')} aria-label="Card view" aria-pressed={viewMode === 'grid'} className={`grid h-8 w-8 place-items-center rounded-md transition ${viewMode === 'grid' ? 'bg-red-600 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-50'}`}><LayoutGrid className="h-4 w-4" /></button>
+            </div>
           </div>
         </div>
         {location.state?.message && <div className="m-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-bold text-emerald-700">{location.state.message}</div>}
         {listQuery.isLoading && <div className="m-4 rounded-lg border border-slate-200 bg-white p-5 text-sm font-bold">Loading staffing assignments...</div>}
         {listQuery.isError && <div className="m-4 rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm font-bold text-amber-700">Unable to load project assignments from backend API.</div>}
         {deleteMutation.isError && <div className="m-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm font-bold text-red-600">Delete failed. Please try again.</div>}
-        <StaffingTable assignments={assignments} pageData={listQuery.data} page={page} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={(value)=>{setPageSize(value);setPage(0);}} onDelete={setDeleteTarget} onRenew={setRenewTarget} canEdit={canEditStaffing(user)} />
+        {viewMode === 'list'
+          ? <StaffingTable assignments={assignments} pageData={listQuery.data} page={page} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={(value)=>{setPageSize(value);setPage(0);}} onDelete={setDeleteTarget} onRenew={setRenewTarget} canEdit={canEditStaffing(user)} />
+          : <StaffingCardGrid assignments={assignments} pageData={listQuery.data} page={page} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={(value)=>{setPageSize(value);setPage(0);}} onDelete={setDeleteTarget} onRenew={setRenewTarget} canEdit={canEditStaffing(user)} />}
       </Panel>
       <ConfirmDialog
         open={Boolean(deleteTarget)}
@@ -1445,7 +1452,7 @@ function StaffingProjectDetailsPage() {
       <Panel><div className="grid gap-5 md:grid-cols-2 xl:grid-cols-6">{[['Customer', assignment.customer], ['Active Resources', billingQuery.data?.activeResources ?? assignment.selected], ['Working Resource', assignment.workingResource], ['Current Monthly Billing', money(billingQuery.data?.currentMonthlyBilling ?? assignment.billingAmount, billingQuery.data?.currency || assignment.currency)], ['Upcoming Releases', billingQuery.data?.upcomingReleases ?? 0], ['Closed Resources', billingQuery.data?.closedResources ?? 0]].map(([label, value]) => <StatBlock key={label} label={label} value={value} />)}</div></Panel>
       <Panel title="Current SOW" action={currentSow?.documentId && <button onClick={() => projectDocumentsApi.preview(STAFFING_TYPE, id, { id: currentSow.documentId, originalFileName: currentSow.documentName, mimeType: currentSow.documentMimeType })} className="text-sm font-black text-blue-600">View SOW</button>}><div className="grid gap-4 md:grid-cols-4"><InfoLine label="SOW Start Date" value={currentSow ? formatDate(currentSow.startDate) : assignment.startDate} /><InfoLine label="SOW End Date" value={currentSow ? formatDate(currentSow.endDate) : assignment.sowEndDate} /><InfoLine label="SOW Status" value={<Tag tone={currentSow?.status === 'EXPIRED' ? 'red' : currentSow?.status === 'EXPIRING_SOON' ? 'amber' : 'green'}>{String(currentSow?.status || sowDateStatus(assignment.sowEndDateValue).label).replaceAll('_', ' ')}</Tag>} /><InfoLine label="Signed SOW" value={currentSow?.documentName || 'Not attached'} /></div></Panel>
       <div className="flex gap-6 overflow-x-auto border-b">{['Overview', 'Invoices', 'Documents', 'SOW History'].map((tab) => <button key={tab} onClick={() => setActiveTab(tab)} className={`h-11 whitespace-nowrap border-b-2 text-sm font-black ${activeTab === tab ? 'border-red-600 text-red-600' : 'border-transparent text-slate-600'}`}>{tab}{tab === 'Invoices' ? ` (${invoicesQuery.data?.invoices?.length || 0})` : tab === 'SOW History' ? ` (${sowsQuery.data?.length || 0})` : ''}</button>)}</div>
-      {activeTab === 'Overview' ? <><Panel title="Assignment Information"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{[['Technology', assignment.technology], ['Billing Type', assignment.billingType], ['Rate', assignment.rate], ['Status', assignment.status], ['SOW Start Date', assignment.startDate], ['SOW End Date', assignment.sowEndDate], ['Close Date', assignment.closeDate], ['Notice Period', assignment.noticePeriod], ['Comments', assignment.notes || '-']].map(([label, value]) => <InfoLine key={label} label={label} value={value} />)}</div></Panel><AllocationLifecyclePanel projectId={id} rows={allocationsQuery.data || []} onChanged={()=>{queryClient.invalidateQueries({queryKey:['project-resource-allocations',id]});queryClient.invalidateQueries({queryKey:['staffing-billing-summary']});}} /></> : activeTab === 'Invoices' ? <ProjectInvoicesPanel projectType={STAFFING_TYPE} projectId={id} data={invoicesQuery.data} loading={invoicesQuery.isLoading} error={invoicesQuery.isError} currency={assignment.currency} /> : activeTab === 'Documents' ? <ProjectDocumentsPanel projectType={STAFFING_TYPE} projectId={id} /> : <SowHistoryPanel projectId={id} rows={sowsQuery.data || []} loading={sowsQuery.isLoading} />}
+      {activeTab === 'Overview' ? <><Panel title="Assignment Information"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{[['Technology', assignment.technology], ['Billing Type', assignment.billingType], ['Rate', assignment.rate], ['Currency', assignment.currency], ['Status', assignment.status], ['SOW Start Date', assignment.startDate], ['SOW End Date', assignment.sowEndDate], ['Close Date', assignment.closeDate], ['Notice Period', assignment.noticePeriod], ['Comments', assignment.notes || '-']].map(([label, value]) => <InfoLine key={label} label={label} value={value} />)}</div></Panel><AllocationLifecyclePanel projectId={id} rows={allocationsQuery.data || []} onChanged={()=>{queryClient.invalidateQueries({queryKey:['project-resource-allocations',id]});queryClient.invalidateQueries({queryKey:['staffing-billing-summary']});}} /></> : activeTab === 'Invoices' ? <ProjectInvoicesPanel projectType={STAFFING_TYPE} projectId={id} data={invoicesQuery.data} loading={invoicesQuery.isLoading} error={invoicesQuery.isError} currency={assignment.currency} /> : activeTab === 'Documents' ? <ProjectDocumentsPanel projectType={STAFFING_TYPE} projectId={id} /> : <SowHistoryPanel projectId={id} rows={sowsQuery.data || []} loading={sowsQuery.isLoading} />}
       <RenewSowModal assignment={renewOpen ? assignment : null} onClose={() => setRenewOpen(false)} onRenewed={refresh} />
     </>}
   </section>;
@@ -1712,6 +1719,67 @@ function ProjectPagination({ data, page, pageSize, onPageChange, onPageSizeChang
   </div>;
 }
 
+function StaffingCardGrid({ assignments = [], pageData, page, pageSize, onPageChange, onPageSizeChange, onDelete, onRenew, canEdit = false }) {
+  const [openMenuId, setOpenMenuId] = useState(null);
+
+  return (
+    <div>
+      <div className="grid gap-4 p-4 md:grid-cols-2 2xl:grid-cols-4">
+        {assignments.map((assignment) => {
+          const sowState = sowDateStatus(assignment.sowEndDateValue);
+          return (
+            <article key={assignment.id} className="relative rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+              <div className="flex items-start justify-between gap-3">
+                <Tag tone={assignment.status === 'Active' ? 'green' : assignment.status === 'Hold' ? 'amber' : 'red'}>{assignment.status}</Tag>
+                <button type="button" onClick={() => setOpenMenuId((current) => current === assignment.id ? null : assignment.id)} className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-50" aria-label={`Actions for ${assignment.customer}`}><MoreVertical className="h-4 w-4" /></button>
+                {openMenuId === assignment.id && (
+                  <div className="absolute right-4 top-12 z-20 w-36 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-sm font-black shadow-xl">
+                    <Link to={`/project/staffing/${assignment.id}`} className="block px-4 py-2 hover:bg-slate-50" onClick={() => setOpenMenuId(null)}>View</Link>
+                    <Link to={`/project/staffing/${assignment.id}/edit`} className="block px-4 py-2 hover:bg-slate-50" onClick={() => setOpenMenuId(null)}>Edit</Link>
+                    {canEdit && <button type="button" className="block w-full px-4 py-2 text-left text-blue-600 hover:bg-blue-50" onClick={() => { setOpenMenuId(null); onRenew?.(assignment); }}>Renew SOW</button>}
+                    <button type="button" className="block w-full px-4 py-2 text-left text-red-600 hover:bg-red-50" onClick={() => { setOpenMenuId(null); onDelete?.(assignment); }}>Delete</button>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-3 flex items-center gap-3">
+                <CompanyMark name={assignment.customer} />
+                <div className="min-w-0">
+                  <Link to={`/project/staffing/${assignment.id}`} className="block truncate font-black text-blue-700 hover:underline">{assignment.customer}</Link>
+                  <p className="mt-0.5 truncate text-xs font-semibold text-slate-500">Client: {assignment.customer}</p>
+                  <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-slate-500"><CalendarDays className="h-3.5 w-3.5" />{assignment.startDate} – {assignment.sowEndDate === '-' ? 'No End Date' : assignment.sowEndDate}</p>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 divide-x rounded-lg border border-slate-100 bg-slate-50/70 py-3">
+                <div className="px-3"><p className="text-[10px] font-black uppercase tracking-wide text-slate-500">Resources</p><p className="mt-1 font-black">{assignment.selected}</p></div>
+                <div className="px-3"><p className="text-[10px] font-black uppercase tracking-wide text-slate-500">Monthly Billing</p><p className="mt-1 truncate font-black">{assignment.monthlyBilling}</p></div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-3 gap-2 rounded-lg bg-slate-50 p-3">
+                <div><p className="text-[10px] font-bold text-slate-500">Rate</p><p className="mt-1 truncate text-xs font-black">{assignment.rate || '-'}</p></div>
+                <div><p className="text-[10px] font-bold text-slate-500">Currency</p><p className="mt-1 text-xs font-black">{assignment.currency || '-'}</p></div>
+                <div><p className="text-[10px] font-bold text-slate-500">SOW Status</p><div className="mt-1"><Tag tone={sowState.tone}>{sowState.label}</Tag></div></div>
+              </div>
+
+              <div className="mt-4 border-t border-slate-100 pt-4">
+                <p className="text-xs font-black">Assigned Employee</p>
+                <div className="mt-3 flex items-center gap-3">
+                  <Avatar name={assignment.workingResource} />
+                  <div className="min-w-0 flex-1"><Link to={`/project/staffing/${assignment.id}`} className="block truncate text-sm font-black text-blue-700 hover:underline">{assignment.workingResource}</Link><p className="text-xs font-semibold text-slate-500">{assignment.technology}</p></div>
+                  <Link to={`/project/staffing/${assignment.id}`} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-blue-700 hover:bg-blue-50" aria-label={`View ${assignment.customer}`}><span aria-hidden="true">→</span></Link>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+        {!assignments.length && <div className="col-span-full grid min-h-48 place-items-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-sm font-bold text-slate-500">No staffing projects found.</div>}
+      </div>
+      <ProjectPagination data={pageData} page={page} pageSize={pageSize} onPageChange={onPageChange} onPageSizeChange={onPageSizeChange} noun="projects" />
+    </div>
+  );
+}
+
 function StaffingTable({ assignments = [], pageData, page, pageSize, onPageChange, onPageSizeChange, onDelete, onRenew, canEdit = false }) {
   const [openMenuId, setOpenMenuId] = useState(null);
   const [collapsedGroups, setCollapsedGroups] = useState(() => new Set());
@@ -1745,10 +1813,8 @@ function StaffingTable({ assignments = [], pageData, page, pageSize, onPageChang
     ['Selected Resource'],
     ['Working Resource'],
     ['Rate'],
-    ['Currency'],
     ['Monthly Billing'],
-    ['SOW Start Date'],
-    ['SOW End Date'],
+    ['Duration', 'Start Date - End Date'],
     ['Close Date'],
     ['Status'],
     ['SOW Status'],
@@ -1788,11 +1854,11 @@ function StaffingTable({ assignments = [], pageData, page, pageSize, onPageChang
               </td>
               <td className="px-4 py-4 font-black text-red-600">{group.resources}</td>
               <td className="whitespace-nowrap px-4 py-4 font-black text-red-600">{groupBilling(group)}</td>
-              <td colSpan={10} />
+              <td colSpan={8} />
             </tr>
             {!collapsed && group.assignments.map((assignment, index) => <tr id={index === 0 ? bodyId : undefined} key={assignment.id} className="hover:bg-slate-50">
               <td className="px-4 py-3"><div className="flex items-center gap-3"><Avatar name={assignment.selectedResource} /><div><Link to={`/project/staffing/${assignment.id}`} className="font-black text-blue-700 hover:underline">{assignment.selectedResource}</Link><p className="text-xs font-bold text-slate-500">{assignment.experience}</p></div></div></td>
-              <td className="px-4 py-3 font-semibold"><Link to={`/project/staffing/${assignment.id}`} className="text-blue-700 hover:underline">{assignment.selectedResource}</Link></td><td className="px-4 py-3 font-semibold"><Link to={`/project/staffing/${assignment.id}`} className="text-blue-700 hover:underline">{assignment.workingResource}</Link></td><td className="px-4 py-3 font-semibold">{assignment.rate}</td><td className="px-4 py-3 font-semibold">{assignment.currency}</td><td className="px-4 py-3 font-semibold">{assignment.monthlyBilling}</td><td className="px-4 py-3 font-semibold">{assignment.startDate}</td><td className="px-4 py-3 font-semibold">{assignment.sowEndDate}</td><td className="px-4 py-3 font-semibold">{assignment.closeDate}</td><td className="px-4 py-3"><Tag tone={assignment.status === 'Active' ? 'green' : assignment.status === 'Hold' ? 'amber' : 'red'}>{assignment.status}</Tag></td><td className="px-4 py-3"><Tag tone={sowDateStatus(assignment.sowEndDateValue).tone}>{sowDateStatus(assignment.sowEndDateValue).label}</Tag></td><td className="px-4 py-3"><Tag tone="blue">{assignment.technology}</Tag></td>
+              <td className="px-4 py-3 font-semibold"><Link to={`/project/staffing/${assignment.id}`} className="text-blue-700 hover:underline">{assignment.selectedResource}</Link></td><td className="px-4 py-3 font-semibold"><Link to={`/project/staffing/${assignment.id}`} className="text-blue-700 hover:underline">{assignment.workingResource}</Link></td><td className="px-4 py-3 font-semibold">{assignment.rate}</td><td className="px-4 py-3 font-semibold">{assignment.monthlyBilling}</td><td className="whitespace-nowrap px-4 py-3 text-xs font-semibold leading-5"><p>{assignment.startDate}</p><p>- {assignment.sowEndDate}</p></td><td className="px-4 py-3 font-semibold">{assignment.closeDate}</td><td className="px-4 py-3"><Tag tone={assignment.status === 'Active' ? 'green' : assignment.status === 'Hold' ? 'amber' : 'red'}>{assignment.status}</Tag></td><td className="px-4 py-3"><Tag tone={sowDateStatus(assignment.sowEndDateValue).tone}>{sowDateStatus(assignment.sowEndDateValue).label}</Tag></td><td className="px-4 py-3"><Tag tone="blue">{assignment.technology}</Tag></td>
               <td className="relative px-4 py-3">
                 <button type="button" onClick={() => setOpenMenuId((current) => current === assignment.id ? null : assignment.id)} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white"><MoreVertical className="h-4 w-4" /></button>
                 {openMenuId === assignment.id && (

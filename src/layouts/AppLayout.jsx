@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   Bell,
   Boxes,
-  Building2,
   ChevronDown,
   Clock3,
   Home,
@@ -12,21 +12,19 @@ import {
   LogOut,
   Package,
   ReceiptText,
-  Search,
   Settings,
-  ShieldCheck,
   ShoppingCart,
   UserRound,
   WalletCards,
   X,
 } from 'lucide-react';
-import intelliaTechLogo from '../assets/intelliatech-logo-black-tm.png';
+import { BrandLogo, OrganizationHeaderLogo } from '../components/BrandLogo.jsx';
 import { useAuthStore } from '../store/authStore.js';
 import { canAccessModule, canAccessSubmodule } from '../utils/accessControl.js';
 import { leadApi } from '../api/leadManagementApi.js';
+import { recordsApi } from '../api/recordsApi.js';
 
 const navItems = [
-  { to: '/taxes', label: 'Taxes', icon: ShieldCheck },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -92,10 +90,10 @@ const leadItems = [
 ];
 
 const sidebarItemBase = 'flex h-11 items-center gap-4 rounded-lg px-3 text-[15px] font-semibold leading-none transition';
-const sidebarItemActive = 'bg-gradient-to-r from-red-600 to-red-500 text-white shadow-lg shadow-red-950/30';
+const sidebarItemActive = 'bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-lg shadow-blue-950/30';
 const sidebarItemInactive = 'text-slate-200 hover:bg-white/10 hover:text-white';
 const sidebarSubItemBase = 'relative flex h-9 items-center rounded-md px-3 text-sm font-semibold leading-none transition before:absolute before:-left-3 before:h-px before:w-3 before:bg-white/10';
-const sidebarSubItemActive = 'bg-red-600 text-white shadow-md shadow-red-950/20';
+const sidebarSubItemActive = 'bg-blue-600 text-white shadow-md shadow-blue-950/20';
 const sidebarSubItemInactive = 'text-slate-200 hover:bg-white/10 hover:text-white';
 
 function sidebarItemClass(isActive) {
@@ -104,6 +102,19 @@ function sidebarItemClass(isActive) {
 
 function sidebarSubItemClass(isActive) {
   return `${sidebarSubItemBase} ${isActive ? sidebarSubItemActive : sidebarSubItemInactive}`;
+}
+
+function parseSettingNotes(value) {
+  try { return JSON.parse(value || '{}'); } catch { return {}; }
+}
+
+function resolveBrandLogoUrl(url) {
+  if (!url) return '';
+  const marker = '/branding/logo/';
+  const index = url.indexOf(marker);
+  if (index < 0 || !url.includes('.amazonaws.com/')) return url;
+  const fileName = url.slice(index + marker.length).split(/[?#]/)[0];
+  return fileName ? `/branding-assets/${encodeURIComponent(fileName)}` : url;
 }
 
 function SidebarNavItem({ to, label, icon: Icon, children }) {
@@ -125,6 +136,20 @@ export function AppLayout() {
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [isMobileNavigationOpen, setIsMobileNavigationOpen] = useState(false);
   const [leadNotifications, setLeadNotifications] = useState({ content: [], unreadCount: 0 });
+  const organizationQuery = useQuery({
+    queryKey: ['settings', 'organization'],
+    queryFn: () => recordsApi.list({ module: 'settings', type: 'organization', page: 0, size: 1, sort: 'updatedAt,desc' }),
+    staleTime: 60_000,
+  });
+  const brandingQuery = useQuery({
+    queryKey: ['settings', 'branding'],
+    queryFn: () => recordsApi.list({ module: 'settings', type: 'branding', page: 0, size: 1, sort: 'updatedAt,desc' }),
+    staleTime: 60_000,
+  });
+  const organizationRecord = organizationQuery.data?.content?.[0];
+  const brandingRecord = brandingQuery.data?.content?.[0];
+  const organizationName = organizationRecord?.partyName || 'Organization';
+  const organizationLogoUrl = resolveBrandLogoUrl(parseSettingNotes(brandingRecord?.notes).logoUrl);
 
   useEffect(() => {
     let active = true;
@@ -231,7 +256,7 @@ export function AppLayout() {
   const handleLogout = () => {
     setIsUserMenuOpen(false);
     clearSession();
-    navigate('/login', { replace: true });
+    navigate('/sign-in', { replace: true });
   };
 
   return (
@@ -244,13 +269,9 @@ export function AppLayout() {
           onClick={() => setIsMobileNavigationOpen(false)}
         />
       )}
-      <aside className={`fixed inset-y-0 left-0 z-40 flex w-[min(280px,86vw)] flex-col overflow-y-auto bg-[#071523] text-white shadow-2xl transition-transform duration-200 lg:w-[240px] lg:translate-x-0 ${isMobileNavigationOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside className={`fixed inset-y-0 left-0 z-40 flex w-[min(280px,86vw)] flex-col overflow-y-auto bg-[#071638] text-white shadow-2xl transition-transform duration-200 lg:w-[240px] lg:translate-x-0 ${isMobileNavigationOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="flex h-[70px] shrink-0 items-center justify-between border-b border-white/10 bg-white px-5">
-          <img
-            src={intelliaTechLogo}
-            alt="IntelliaTech"
-            className="h-auto w-[190px] object-contain"
-          />
+          <OrganizationHeaderLogo logoUrl={organizationLogoUrl} organizationName={organizationName} className="h-11 w-[170px]" />
           <button type="button" onClick={() => setIsMobileNavigationOpen(false)} aria-label="Close menu" className="grid h-10 w-10 place-items-center rounded-lg text-slate-700 hover:bg-slate-100 lg:hidden">
             <X className="h-5 w-5" />
           </button>
@@ -427,19 +448,15 @@ export function AppLayout() {
           ))}
         </nav>
 
-        <div className="mx-5 mb-5 mt-auto rounded-2xl border border-white/10 bg-white/10 p-4 shadow-xl">
-          <img
-            src={intelliaTechLogo}
-            alt="IntelliaTech"
-            className="mb-5 h-auto w-[150px] brightness-0 invert"
-          />
-          <p className="text-sm font-semibold">Growth. Insights. Success.</p>
-          <p className="mt-3 text-sm leading-6 text-slate-300">Powerful accounting made simple.</p>
-          <button className="mt-4 flex h-10 w-full items-center justify-between rounded-lg bg-red-600 px-4 text-sm font-bold text-white hover:bg-red-700">
-            Explore Premium
+        <Link to="/dashboard" className="mx-5 mb-5 mt-auto block rounded-2xl border border-white/10 bg-white/10 p-4 shadow-xl transition hover:bg-white/15">
+          <BrandLogo variant="light" className="mb-4 w-[165px]" />
+          <p className="text-sm font-semibold">All Your Business. One Platform.</p>
+          <p className="mt-3 text-sm leading-6 text-slate-300">Connected business management made simple.</p>
+          <span className="mt-4 flex h-10 w-full items-center justify-between rounded-lg bg-gradient-to-r from-blue-600 to-violet-600 px-4 text-sm font-bold text-white">
+            Open Dashboard
             <span aria-hidden="true">→</span>
-          </button>
-        </div>
+          </span>
+        </Link>
       </aside>
 
       <div className="min-w-0 lg:pl-[240px]">
@@ -447,26 +464,15 @@ export function AppLayout() {
           <button type="button" onClick={() => setIsMobileNavigationOpen(true)} aria-label="Open navigation" aria-expanded={isMobileNavigationOpen} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 lg:hidden">
             <Menu className="h-5 w-5" />
           </button>
-          <img src={intelliaTechLogo} alt="IntelliaTech" className="h-auto w-[118px] object-contain sm:w-[145px] lg:hidden" />
+          <OrganizationHeaderLogo logoUrl={organizationLogoUrl} organizationName={organizationName} className="h-10 w-[132px] lg:hidden" />
           <span className="min-w-0 flex-1 md:hidden" />
-          <div className="hidden min-w-0 flex-1 md:block">
-            <div className="relative max-w-[520px]">
-              <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
-              <input
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-12 pr-16 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-red-300 focus:ring-4 focus:ring-red-100"
-                placeholder={isLeadActive ? 'Search in Leads, Contacts, Companies...' : 'Search in Customers, Invoices, Expenses...'}
-              />
-              <span className="absolute right-3 top-1/2 hidden -translate-y-1/2 rounded-md bg-red-50 px-2 py-1 text-xs font-semibold text-red-600 xl:block">
-                ⌘ K
-              </span>
-            </div>
-          </div>
+          <span className="hidden min-w-0 flex-1 md:block" />
 
           <div className="relative hidden md:block">
             <button
               type="button"
               onClick={() => setIsNewMenuOpen((value) => !value)}
-              className="flex h-10 items-center gap-2 rounded-lg bg-red-600 px-5 text-sm font-bold text-white shadow-lg shadow-red-200 hover:bg-red-700"
+              className="flex h-10 items-center gap-2 rounded-lg bg-gradient-to-r from-blue-600 to-violet-600 px-5 text-sm font-bold text-white shadow-lg shadow-blue-200 hover:from-blue-700 hover:to-violet-700"
               aria-expanded={isNewMenuOpen}
             >
               <span className="text-xl leading-none">+</span>
@@ -480,7 +486,7 @@ export function AppLayout() {
                     key={to}
                     to={to}
                     onClick={() => setIsNewMenuOpen(false)}
-                    className="flex h-10 items-center rounded-md px-3 text-sm font-bold text-[#06134a] hover:bg-red-50 hover:text-red-600"
+                    className="flex h-10 items-center rounded-md px-3 text-sm font-bold text-[#06134a] hover:bg-blue-50 hover:text-blue-600"
                   >
                     {label}
                   </Link>
@@ -488,12 +494,6 @@ export function AppLayout() {
               </div>
             )}
           </div>
-
-          <button className="hidden h-10 items-center gap-3 border-l border-slate-200 pl-6 text-sm font-bold text-slate-900 xl:flex">
-            <Building2 className="h-5 w-5 text-slate-500" />
-            IntelliaTech Pvt. Ltd.
-            <ChevronDown className="h-4 w-4 text-slate-500" />
-          </button>
 
           <div className="relative">
             <button
@@ -545,11 +545,11 @@ export function AppLayout() {
           <div className="relative flex items-center gap-3 border-l border-slate-200 pl-2 sm:pl-4">
             <div className="hidden text-right lg:block">
               <p className="text-sm font-black text-[#06134a]">{user?.name || 'User'}</p>
-              <p className="text-xs font-bold text-red-600">{user?.roleLabel || user?.role}</p>
+              <p className="text-xs font-bold text-blue-600">{user?.roleLabel || user?.role}</p>
             </div>
             <button
               onClick={() => setIsUserMenuOpen((value) => !value)}
-              className="relative h-11 w-11 overflow-hidden rounded-full bg-gradient-to-br from-slate-200 to-slate-400 ring-offset-2 transition hover:ring-2 hover:ring-red-200"
+              className="relative h-11 w-11 overflow-hidden rounded-full bg-gradient-to-br from-blue-100 to-violet-200 ring-offset-2 transition hover:ring-2 hover:ring-blue-200"
               aria-label="User menu"
             >
               <div className="absolute inset-x-0 bottom-0 mx-auto h-7 w-8 rounded-t-full bg-slate-800" />
@@ -558,23 +558,23 @@ export function AppLayout() {
             </button>
             {isUserMenuOpen && (
               <div className="absolute right-0 top-14 z-40 w-72 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-200">
-                <div className="border-b border-slate-100 bg-red-50/60 p-4">
+                <div className="border-b border-blue-100 bg-gradient-to-r from-blue-50 to-violet-50 p-4">
                   <p className="text-sm font-black text-[#06134a]">{user?.name || 'User'}</p>
                   <p className="mt-1 truncate text-xs font-semibold text-slate-500">{user?.email}</p>
-                  <span className="mt-3 inline-flex rounded-full bg-red-600 px-3 py-1 text-xs font-black text-white">{user?.roleLabel || user?.role}</span>
+                  <span className="mt-3 inline-flex rounded-full bg-gradient-to-r from-blue-600 to-violet-600 px-3 py-1 text-xs font-black text-white">{user?.roleLabel || user?.role}</span>
                 </div>
                 <div className="p-2">
                   <Link
                     to="/profile"
                     onClick={() => setIsUserMenuOpen(false)}
-                    className="flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-bold text-[#06134a] hover:bg-red-50 hover:text-red-600"
+                    className="flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-bold text-[#06134a] hover:bg-blue-50 hover:text-blue-600"
                   >
                     <UserRound className="h-4 w-4" />
                     Profile
                   </Link>
                   <button
                     onClick={handleLogout}
-                    className="flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-bold text-[#06134a] hover:bg-red-50 hover:text-red-600"
+                    className="flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-bold text-[#06134a] hover:bg-blue-50 hover:text-blue-600"
                   >
                     <LogOut className="h-4 w-4" />
                     Logout

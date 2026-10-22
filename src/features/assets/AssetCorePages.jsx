@@ -154,7 +154,7 @@ export function AssetDashboardPage() {
   const categories = chartRowsOf(data.categoryOverview);
 
   return (
-    <div>
+    <div className="iral-dashboard-theme">
       <PageHeader title="Asset Management Dashboard" description="Track, manage and maintain company assets in one place."
         actions={<><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={`${inputClass} w-40`} /><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={`${inputClass} w-40`} /></>} />
       {query.isLoading ? <LoadingState label="Loading asset dashboard..." /> : query.isError ? <ErrorState message={errorText(query.error)} /> : <>
