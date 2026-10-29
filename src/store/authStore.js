@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { queryClient } from './queryClient.js';
 
 export function normalizeSession(value) {
   const session = value?.state?.user ? value.state : value;
@@ -22,11 +23,21 @@ const saved = readSavedSession();
 export const useAuthStore = create((set) => ({
   token: saved?.token || null,
   user: saved?.user || null,
+  organizationId: saved?.organizationId || null,
+  organizationName: saved?.organizationName || null,
   setSession: (session) => {
     const normalized = normalizeSession(session);
-    if (!normalized) { localStorage.removeItem('intelliatech-session'); set({ token: null, user: null }); return; }
+    queryClient.clear();
+    if (!normalized) { localStorage.removeItem('intelliatech-session'); set({ token: null, user: null, organizationId: null, organizationName: null }); return; }
     localStorage.setItem('intelliatech-session', JSON.stringify(normalized)); set(normalized);
   },
+  updateUser: (user) => {
+    const current = useAuthStore.getState();
+    const session = normalizeSession({ ...current, user });
+    if (!session) return;
+    localStorage.setItem('intelliatech-session', JSON.stringify(session));
+    set({ user });
+  },
   repairSession: () => normalizeSession(useAuthStore.getState()),
-  clearSession: () => { localStorage.removeItem('intelliatech-session'); set({ token: null, user: null }); },
+  clearSession: () => { queryClient.clear(); localStorage.removeItem('intelliatech-session'); set({ token: null, user: null, organizationId: null, organizationName: null }); },
 }));

@@ -11,7 +11,7 @@ import { purchaseOrdersApi } from '../../api/purchaseOrdersApi.js';
 import { recordsApi } from '../../api/recordsApi.js';
 import { storageApi } from '../../api/storageApi.js';
 import { ConfirmDialog } from '../../components/ConfirmDialog.jsx';
-import intelliaTechLogo from '../../assets/intelliatech-logo-black-tm.png';
+const defaultBrandLogo = '/assets/branding/iral-logo.svg';
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const PAGE_SIZES = [10, 25, 50];
@@ -424,16 +424,30 @@ function parseObject(value) {
   try { return JSON.parse(value); } catch { return {}; }
 }
 
-function purchaseOrderCompany(record, filters = {}) {
+function normalizeBrandLogoUrl(value) {
+  const url = String(value || '').trim();
+  if (!url) return '';
+  const marker = '/branding/logo/';
+  const markerIndex = url.indexOf(marker);
+  if (markerIndex < 0) return url;
+  const filename = url.slice(markerIndex + marker.length).split(/[?#]/)[0];
+  if (!filename) return url;
+  try { return `/branding-assets/${encodeURIComponent(decodeURIComponent(filename))}`; }
+  catch { return `/branding-assets/${encodeURIComponent(filename)}`; }
+}
+
+function purchaseOrderCompany(record, filters = {}, brandingRecord) {
   const notes = parseObject(record?.notes);
+  const branding = parseObject(brandingRecord?.notes);
   return {
-    name: record?.partyName || 'IntelliaTech Pvt. Ltd.',
+    name: record?.partyName || 'IRAL',
     address: notes.address || record?.partyCity || '',
     state: notes.state || filters.organizationStateName || '',
     country: notes.country || filters.organizationCountry || 'India',
     gstin: record?.referenceNumber || '',
     email: record?.partyEmail || '',
     phone: record?.partyPhone || '',
+    logoUrl: normalizeBrandLogoUrl(branding.logoUrl) || defaultBrandLogo,
   };
 }
 
@@ -444,7 +458,7 @@ function PurchaseOrderDocument({ order, company }) {
     <div className={`absolute -left-11 top-7 z-10 w-40 -rotate-45 py-1.5 text-center font-sans text-[11px] font-black uppercase tracking-wide text-white ${order.status === 'CANCELLED' ? 'bg-red-500' : order.status === 'DRAFT' ? 'bg-slate-500' : 'bg-emerald-500'}`}>{titleize(order.status)}</div>
     <header className="grid items-center gap-6 border-b-2 border-slate-900 pb-6 md:grid-cols-[minmax(0,1fr)_220px]">
       <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:pl-6">
-        <img src={intelliaTechLogo} alt="IntelliaTech" className="h-auto w-[190px] shrink-0 object-contain" />
+        <img src={company.logoUrl || defaultBrandLogo} alt={`${company.name || 'Organization'} logo`} onError={(event) => { if (!event.currentTarget.src.endsWith(defaultBrandLogo)) event.currentTarget.src = defaultBrandLogo; }} className="h-auto w-[190px] shrink-0 object-contain" />
         <div className="min-w-0 text-left"><h2 className="text-lg font-bold sm:text-xl">{company.name}</h2>{company.address && <p>{company.address}</p>}{company.state && <p>{company.state}</p>}{company.country && <p>{company.country}</p>}{company.gstin && <p>GSTIN {company.gstin}</p>}{company.phone && <p>{company.phone}</p>}{company.email && <p className="break-all">{company.email}</p>}</div>
       </div>
       <h1 className="text-left text-2xl font-bold tracking-wide md:text-right md:text-3xl">PURCHASE<br />ORDER</h1>
@@ -497,6 +511,7 @@ export function PurchaseOrderViewPage() {
   const viewerListQuery = useQuery({ queryKey: ['purchase-orders', 'viewer-list'], queryFn: () => purchaseOrdersApi.list({ page: 0, size: 50, sort: 'purchaseOrderDate,desc' }) });
   const filtersQuery = useQuery({ queryKey: ['purchase-order-filters'], queryFn: purchaseOrdersApi.filters, staleTime: 60_000 });
   const organizationQuery = useQuery({ queryKey: ['records', 'settings', 'organization', 'purchase-order-view'], queryFn: () => recordsApi.list({ module: 'settings', type: 'organization', page: 0, size: 1, sort: 'recordDate,desc' }), staleTime: 60_000 });
+  const brandingQuery = useQuery({ queryKey: ['settings', 'branding'], queryFn: () => recordsApi.list({ module: 'settings', type: 'branding', page: 0, size: 1, sort: 'recordDate,desc' }), staleTime: 60_000 });
   const refresh = (message) => { setNotice(message); queryClient.invalidateQueries({ queryKey: ['purchase-order', id] }); queryClient.invalidateQueries({ queryKey: ['purchase-orders'] }); queryClient.invalidateQueries({ queryKey: ['purchase-order-summary'] }); };
   const issueMutation = useMutation({ mutationFn: () => purchaseOrdersApi.issue(id), onSuccess: () => refresh('Purchase order issued successfully.') });
   const receiveMutation = useMutation({ mutationFn: (body) => purchaseOrdersApi.receive(id, body), onSuccess: () => { setReceiveOpen(false); refresh('Receipt saved and quantities updated.'); } });
@@ -515,7 +530,7 @@ export function PurchaseOrderViewPage() {
   const totalReceived = order.items.reduce((sum, item) => sum + Number(item.receivedQuantity), 0);
   const receiptPercent = totalOrdered ? Math.min(totalReceived / totalOrdered * 100, 100) : 0;
   const viewerOrders = viewerListQuery.data?.content || [];
-  const company = purchaseOrderCompany(organizationQuery.data?.content?.[0], filtersQuery.data);
+  const company = purchaseOrderCompany(organizationQuery.data?.content?.[0], filtersQuery.data, brandingQuery.data?.content?.[0]);
   const toolbarClass = 'inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-bold text-[#06134a] transition hover:bg-slate-100 disabled:pointer-events-none disabled:opacity-40';
   return <section className="min-h-[calc(100vh-96px)] overflow-hidden rounded-xl border border-slate-200 bg-white text-[#06134a] shadow-sm">
     <div className="grid min-h-[calc(100vh-96px)] xl:grid-cols-[350px_minmax(0,1fr)]">

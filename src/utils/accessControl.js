@@ -1,3 +1,5 @@
+import { permissionRegistry } from '../config/permissionRegistry.js';
+
 const pathModules = [
   ['/lead-management', 'lead'], ['/asset-management', 'asset'], ['/purchases', 'purchases'],
   ['/sales', 'sales'], ['/project', 'project'], ['/resources', 'resources'], ['/reports', 'reports'],
@@ -47,21 +49,47 @@ export function hasPermission(user, permission) {
   return (user.permissions || []).some(value => String(value).trim().toUpperCase() === expected);
 }
 
+const registeredRoutes = permissionRegistry
+  .flatMap((module) => module.items.map((item) => ({ module, item })))
+  .sort((left, right) => right.item.route.length - left.item.route.length);
+
+const routeAliases = [
+  ['/resources/availability', 'RESOURCES_RESOURCES_VIEW'],
+  ['/reports/sales-expenses', 'REPORTS_SALES_REPORTS_VIEW'],
+  ['/reports/gst', 'REPORTS_SALES_REPORTS_VIEW'],
+  ['/reports/tds', 'REPORTS_SALES_REPORTS_VIEW'],
+];
+
+function requestedAction(pathname, baseRoute) {
+  const suffix = pathname.slice(baseRoute.length);
+  if (suffix === '/new') return 'CREATE';
+  if (/\/[^/]+\/edit$/.test(suffix)) return 'EDIT';
+  return 'VIEW';
+}
+
+export function canAccessPath(user, pathname = '') {
+  if (!user) return false;
+  if (user.role === 'admin' || user.permissions?.includes('*')) return true;
+  if (pathname === '/profile') return true;
+  if (pathname.startsWith('/settings')) return user.role === 'accountant';
+
+  const normalizedPath = pathname.split(/[?#]/)[0].replace(/\/$/, '') || '/';
+  const alias = routeAliases.find(([prefix]) => normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`));
+  if (alias) return hasPermission(user, alias[1]) || (!user.permissions?.length && canAccessModule(user, moduleForPath(normalizedPath)));
+
+  const registered = registeredRoutes.find(({ item }) => normalizedPath === item.route || normalizedPath.startsWith(`${item.route}/`));
+  if (registered) {
+    if (!user.permissions?.length) return canAccessModule(user, registered.module.code);
+    const action = requestedAction(normalizedPath, registered.item.route);
+    return hasPermission(user, `${registered.module.code}_${registered.item.code}_${action}`);
+  }
+
+  // Module root URLs only perform a redirect to the first permitted child.
+  return canAccessModule(user, moduleForPath(normalizedPath));
+}
+
 export function firstAccessiblePath(user) {
-  const destinations = [
-    ['DASHBOARD_OVERVIEW_VIEW', '/dashboard'],
-    ['SALES_OVERVIEW_VIEW', '/sales/overview'],
-    ['PURCHASE_OVERVIEW_VIEW', '/purchases/overview'],
-    ['LEAD_DASHBOARD_VIEW', '/lead-management/dashboard'],
-    ['LEAD_PIPELINE_VIEW', '/lead-management/pipeline'],
-    ['LEAD_LEADS_VIEW', '/lead-management/leads'],
-    ['LEAD_REPORTS_VIEW', '/lead-management/reports'],
-    ['RESOURCES_RESOURCES_VIEW', '/resources/list'],
-    ['ASSET_DASHBOARD_VIEW', '/asset-management/dashboard'],
-    ['PROJECT_OVERVIEW_VIEW', '/project/overview'],
-    ['REPORTS_INVOICE_REPORTS_VIEW', '/reports/invoice'],
-    ['REPORTS_SALES_REPORTS_VIEW', '/reports/sales'],
-    ['REPORTS_EXPENSE_REPORTS_VIEW', '/reports/expenses'],
-  ];
-  return destinations.find(([permission]) => hasPermission(user, permission))?.[1] || '/profile';
+  if (user?.platformAdmin) return '/platform/dashboard';
+  const destinations = permissionRegistry.flatMap((module) => module.items.map((item) => item.route));
+  return destinations.find((route) => canAccessPath(user, route)) || '/profile';
 }

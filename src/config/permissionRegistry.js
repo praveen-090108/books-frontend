@@ -57,6 +57,8 @@ export const permissionRegistry = [
     ['INVOICE_REPORTS', 'Invoice Reports', '/reports/invoice', report],
     ['SALES_REPORTS', 'Sales Reports', '/reports/sales', report],
     ['EXPENSE_REPORTS', 'Expense Reports', '/reports/expenses', report],
+    ['CUSTOMER_LEDGER', 'Customer Ledger Statement', '/reports/customer-ledger', report, ['PRINT']],
+    ['VENDOR_LEDGER', 'Vendor Ledger Statement', '/reports/vendor-ledger', report, ['PRINT']],
     ['ASSET_REPORTS', 'Asset Reports', '/asset-management/dashboard', report],
     ['LEAD_REPORTS', 'Lead Reports', '/lead-management/reports', report],
   ]},

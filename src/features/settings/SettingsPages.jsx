@@ -18,9 +18,11 @@ import {
 } from 'lucide-react';
 import { recordsApi } from '../../api/recordsApi.js';
 import { storageApi } from '../../api/storageApi.js';
-import { resourceUsersApi, usersApi } from '../../api/authApi.js';
+import { authApi, resourceUsersApi, usersApi } from '../../api/authApi.js';
+import { organizationProfileApi } from '../../api/organizationProfileApi.js';
 import { ConfirmDialog } from '../../components/ConfirmDialog.jsx';
 import { useAuthStore } from '../../store/authStore.js';
+import { firstAccessiblePath } from '../../utils/accessControl.js';
 
 const MODULE = 'settings';
 const today = () => new Date().toISOString().slice(0, 10);
@@ -41,21 +43,24 @@ const masterLinks = [
   { to: '/settings/masters/domain-industries', label: 'Domains / Industries', description: 'Manage domains available for Fixed Cost Projects.' },
 ];
 const integrationLinks = [
+  { to: '/settings/integrations/s3', label: 'Amazon S3 Configuration', description: 'Configure encrypted AWS credentials and attachment storage.' },
   { to: '/settings/irp', label: 'IRN / E-Invoice Settings', description: 'Manage encrypted EY IRP 5 Sandbox and Production credentials.' },
 ];
 
 const defaultOrganization = {
-  organizationName: 'IntelliaTech Pvt. Ltd.',
-  gstin: '33AABCU9603R1ZP',
-  pan: 'AABCU9603R',
-  email: 'accounts@intelliatech.com',
-  phone: '+91 98765 43210',
+  organizationName: '',
+  legalName: '',
+  gstin: '',
+  pan: '',
+  email: '',
+  phone: '',
   currency: 'INR - Indian Rupee',
   country: 'India',
-  state: 'Tamil Nadu (33)',
+  state: '',
   city: '',
   pinCode: '',
-  address: 'S61 Stirling Highway, Cottesloe, Tamil Nadu',
+  address: '',
+  addressLine2: '',
   tdsBaseType: 'TAXABLE_VALUE',
 };
 
@@ -71,7 +76,7 @@ const emptyUser = {
   resourceName: '',
   email: '',
   role: '',
-  status: 'Active',
+  status: 'Pending Invitation',
   password: '',
   confirmPassword: '',
 };
@@ -94,21 +99,24 @@ function parseNotes(notes) {
 }
 
 function organizationFromRecord(record) {
-  if (!record) return defaultOrganization;
-  const notes = parseNotes(record.notes);
+  if (!record) return { ...defaultOrganization };
+  const countries = { IN: 'India', AU: 'Australia', US: 'United States', GB: 'United Kingdom', AE: 'UAE', CA: 'Canada' };
+  const currencies = { INR: 'INR - Indian Rupee', USD: 'USD - US Dollar', AUD: 'AUD - Australian Dollar' };
   return {
-    organizationName: record.partyName || defaultOrganization.organizationName,
-    gstin: record.referenceNumber || defaultOrganization.gstin,
-    pan: notes.pan || defaultOrganization.pan,
-    email: record.partyEmail || defaultOrganization.email,
-    phone: record.partyPhone || defaultOrganization.phone,
-    currency: record.paymentMode || defaultOrganization.currency,
-    country: notes.country || defaultOrganization.country,
-    state: notes.state || defaultOrganization.state,
-    city: notes.city || defaultOrganization.city,
-    pinCode: notes.pinCode || notes.pincode || notes.postalCode || defaultOrganization.pinCode,
-    address: notes.address || record.partyCity || defaultOrganization.address,
-    tdsBaseType: notes.tdsBaseType || defaultOrganization.tdsBaseType,
+    organizationName: record.organizationName || '',
+    legalName: record.legalName || '',
+    gstin: record.gstin || '',
+    pan: record.pan || '',
+    email: record.email || '',
+    phone: record.phone || '',
+    currency: currencies[record.baseCurrency] || defaultOrganization.currency,
+    country: countries[record.countryCode] || defaultOrganization.country,
+    state: record.state || '',
+    city: record.city || '',
+    pinCode: record.postalCode || '',
+    address: record.addressLine1 || '',
+    addressLine2: record.addressLine2 || '',
+    tdsBaseType: record.tdsBaseType || defaultOrganization.tdsBaseType,
   };
 }
 
@@ -145,6 +153,11 @@ function userFromRecord(record) {
     designation: record.designation || '',
     access: Array.isArray(record.access) ? record.access.join(', ') : record.access || '',
     status: record.status || 'Active',
+    invitationDeliveryStatus: record.invitationDeliveryStatus || '',
+    invitationSentAt: record.invitationSentAt || '',
+    invitationAcceptedAt: record.invitationAcceptedAt || '',
+    invitationExpiresAt: record.invitationExpiresAt || '',
+    lastLoginAt: record.lastLoginAt || '',
     password: '', confirmPassword: '', passwordConfigured: record.passwordConfigured,
   };
 }
@@ -173,17 +186,22 @@ function basePayload(recordNumber) {
 }
 
 function organizationPayload(form) {
+  const countryCodes = { India: 'IN', Australia: 'AU', 'United States': 'US', 'United Kingdom': 'GB', UAE: 'AE', Canada: 'CA' };
   return {
-    ...basePayload('ORG-001'),
-    partyName: form.organizationName,
-    partyEmail: form.email,
-    partyPhone: form.phone,
-    partyCity: form.city,
-    category: 'Organization',
-    status: 'Active',
-    referenceNumber: form.gstin,
-    paymentMode: form.currency,
-    notes: JSON.stringify({ pan: form.pan, country: form.country, state: form.state, city: form.city, pinCode: form.pinCode, address: form.address, tdsBaseType: form.tdsBaseType }),
+    organizationName: form.organizationName,
+    legalName: form.legalName || form.organizationName,
+    gstin: form.gstin,
+    pan: form.pan,
+    email: form.email,
+    phone: form.phone,
+    countryCode: countryCodes[form.country] || 'IN',
+    state: form.state,
+    city: form.city,
+    postalCode: form.pinCode,
+    addressLine1: form.address,
+    addressLine2: form.addressLine2,
+    baseCurrency: form.currency.slice(0, 3),
+    tdsBaseType: form.tdsBaseType,
   };
 }
 
@@ -403,19 +421,17 @@ export function OrganizationProfilePage() {
   const [form, setForm] = useState(defaultOrganization);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const query = useSingleSetting('organization');
-  const record = query.data?.content?.[0];
+  const query = useQuery({ queryKey: [MODULE, 'organization-profile'], queryFn: organizationProfileApi.get });
+  const record = query.data;
 
   useEffect(() => {
     setForm(organizationFromRecord(record));
   }, [record]);
 
   const mutation = useMutation({
-    mutationFn: (payload) => record
-      ? recordsApi.update({ module: MODULE, type: 'organization', id: record.id, payload })
-      : recordsApi.create({ module: MODULE, type: 'organization', payload }),
+    mutationFn: organizationProfileApi.update,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [MODULE, 'organization'] });
+      queryClient.invalidateQueries({ queryKey: [MODULE, 'organization-profile'] });
       setError('');
       setMessage('Organization profile saved successfully.');
     },
@@ -455,6 +471,7 @@ export function OrganizationProfilePage() {
         </h2>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           <TextField label="Organization Name" value={form.organizationName} onChange={(value) => updateField('organizationName', value)} required />
+          <TextField label="Legal Name" value={form.legalName} onChange={(value) => updateField('legalName', value)} />
           <TextField label="GSTIN" value={form.gstin} onChange={(value) => updateField('gstin', value)} />
           <TextField label="PAN" value={form.pan} onChange={(value) => updateField('pan', value)} />
           <TextField label="Email" value={form.email} onChange={(value) => updateField('email', value)} required />
@@ -686,7 +703,7 @@ export function UsersPage() {
       queryClient.invalidateQueries({ queryKey: [MODULE, 'users'] });
       setEditingUser(null);
       setForm(emptyUser);
-      setMessage(editingUser?.id ? 'User updated successfully.' : 'User created successfully.');
+      setMessage(editingUser?.id ? 'User updated successfully.' : 'User invitation created. Email delivery is pending.');
       setError('');
     },
     onError: (mutationError) => {
@@ -709,6 +726,16 @@ export function UsersPage() {
     },
   });
 
+  const invitationMutation = useMutation({
+    mutationFn: ({ id, action }) => action === 'resend' ? usersApi.resendInvitation(id) : usersApi.cancelInvitation(id),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: [MODULE, 'users'] });
+      setMessage(variables.action === 'resend' ? 'A new invitation was queued successfully.' : 'Invitation cancelled successfully.');
+      setError('');
+    },
+    onError: (mutationError) => { setMessage(''); setError(mutationError?.response?.data?.message || 'Unable to update the invitation.'); },
+  });
+
   function openCreate() {
     setEditingUser({ isNew: true });
     setForm({ ...emptyUser, role: roleOptions[1] || '' });
@@ -723,8 +750,8 @@ export function UsersPage() {
 
   function handleSubmit(event) {
     event.preventDefault();
-    if (!form.resourceId || !form.role.trim() || (editingUser.isNew && !form.password)) {
-      setError('Employee, role and password are required.');
+    if (!form.resourceId || !form.role.trim()) {
+      setError('Resource and role are required.');
       return;
     }
     if (form.password && form.password.length < 8) { setError('Password must be at least 8 characters.'); return; }
@@ -747,7 +774,7 @@ export function UsersPage() {
         )}
       />
       <Notice>{message}</Notice>
-      <Notice type="error">{error}</Notice>
+      {!editingUser && <Notice type="error">{error}</Notice>}
 
       <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <input
@@ -761,7 +788,7 @@ export function UsersPage() {
       <article className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <table className="min-w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-            <tr>{['User', 'Email', 'Role', 'Access', 'Status', 'Actions'].map((item) => <th key={item} className="px-5 py-4 font-black">{item}</th>)}</tr>
+            <tr>{['User', 'Email / Username', 'Resource', 'Assigned Role', 'Status', 'Invitation Sent', 'Invitation Accepted', 'Actions'].map((item) => <th key={item} className="px-5 py-4 font-black">{item}</th>)}</tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map((row) => (
@@ -771,14 +798,18 @@ export function UsersPage() {
                   <p className="text-xs font-semibold text-slate-500">{row.designation || 'Team Member'}</p>
                 </td>
                 <td className="px-5 py-4 font-semibold text-slate-600"><Mail className="mr-2 inline h-4 w-4" />{row.email}</td>
+                <td className="px-5 py-4 font-semibold text-slate-600">{row.resourceName}</td>
                 <td className="px-5 py-4"><span className="rounded-md bg-red-50 px-3 py-1 text-xs font-black text-red-600">{row.role}</span></td>
-                <td className="px-5 py-4 font-semibold text-slate-600">{row.access || '-'}</td>
                 <td className="px-5 py-4"><StatusBadge status={row.status} /></td>
+                <td className="px-5 py-4 text-xs font-semibold text-slate-600">{row.invitationSentAt ? new Date(row.invitationSentAt).toLocaleString('en-IN') : row.invitationDeliveryStatus || '—'}</td>
+                <td className="px-5 py-4 text-xs font-semibold text-slate-600">{row.invitationAcceptedAt ? new Date(row.invitationAcceptedAt).toLocaleString('en-IN') : '—'}</td>
                 <td className="px-5 py-4">
                   <div className="flex gap-2">
                     <button onClick={() => openEdit(row)} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-[#06134a] hover:bg-slate-50" title="Edit">
                       <Pencil className="h-4 w-4" />
                     </button>
+                    {(row.status === 'Pending Invitation' || row.status === 'Invitation Expired') && <button onClick={() => invitationMutation.mutate({ id: row.id, action: 'resend' })} className="rounded-lg border border-amber-200 px-3 text-xs font-black text-amber-700 hover:bg-amber-50" title="Resend invitation">Resend</button>}
+                    {row.status === 'Pending Invitation' && <button onClick={() => invitationMutation.mutate({ id: row.id, action: 'cancel' })} className="rounded-lg border border-slate-200 px-3 text-xs font-black text-slate-600 hover:bg-slate-50" title="Cancel invitation">Cancel</button>}
                     <button onClick={() => setDeleteTarget(row)} className="grid h-9 w-9 place-items-center rounded-lg border border-red-100 text-red-600 hover:bg-red-50" title="Delete">
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -788,7 +819,7 @@ export function UsersPage() {
             ))}
             {!rows.length && (
               <tr>
-                <td colSpan={6} className="px-5 py-10 text-center text-sm font-bold text-slate-500">No users found.</td>
+                <td colSpan={8} className="px-5 py-10 text-center text-sm font-bold text-slate-500">No users found.</td>
               </tr>
             )}
           </tbody>
@@ -796,7 +827,8 @@ export function UsersPage() {
       </article>
 
       {editingUser && (
-        <SettingsModal title={editingUser.isNew ? 'Add User' : 'Edit User'} onClose={() => setEditingUser(null)} onSubmit={handleSubmit} loading={saveMutation.isPending} submitLabel={editingUser.isNew ? 'Create User' : 'Update User'}>
+        <SettingsModal title={editingUser.isNew ? 'Invite User' : 'Edit User'} onClose={() => setEditingUser(null)} onSubmit={handleSubmit} loading={saveMutation.isPending} submitLabel={editingUser.isNew ? 'Send Invitation' : 'Update User'}>
+          <Notice type="error">{error}</Notice>
           <div className="grid gap-4 md:grid-cols-2">
             <SearchableEmployeeField
               value={form.resourceId}
@@ -807,9 +839,9 @@ export function UsersPage() {
             />
             <TextField label="Login Email" value={form.email} placeholder="Select an employee" disabled />
             <SelectField label="Role" value={form.role} onChange={(value) => setForm((current) => ({ ...current, role: value }))} options={roleOptions} required />
-            <SelectField label="Status" value={form.status} onChange={(value) => setForm((current) => ({ ...current, status: value }))} options={['Active', 'Inactive']} />
-            <TextField label={editingUser.isNew ? 'Password' : 'New Password'} type="password" value={form.password} onChange={(value) => setForm((current) => ({ ...current, password: value }))} placeholder={editingUser.isNew ? 'Minimum 8 characters' : 'Leave blank to keep current password'} required={editingUser.isNew} />
-            <TextField label="Confirm Password" type="password" value={form.confirmPassword} onChange={(value) => setForm((current) => ({ ...current, confirmPassword: value }))} required={editingUser.isNew || Boolean(form.password)} />
+            {editingUser.isNew ? <div><p className="mb-2 text-xs font-black text-[#06134a]">Status</p><div className="grid h-11 items-center rounded-lg border border-amber-200 bg-amber-50 px-4 text-sm font-black text-amber-700">Pending Invitation</div></div> : <SelectField label="Status" value={form.status} onChange={(value) => setForm((current) => ({ ...current, status: value }))} options={['Active', 'Inactive']} />}
+            {!editingUser.isNew && <TextField label="New Password" type="password" value={form.password} onChange={(value) => setForm((current) => ({ ...current, password: value }))} placeholder="Leave blank to keep current password" />}
+            {!editingUser.isNew && <TextField label="Confirm Password" type="password" value={form.confirmPassword} onChange={(value) => setForm((current) => ({ ...current, confirmPassword: value }))} required={Boolean(form.password)} />}
           </div>
         </SettingsModal>
       )}
@@ -1023,23 +1055,33 @@ export function RolesPage() {
 }
 
 function StatusBadge({ status }) {
+  const tone = status === 'Active' ? 'bg-emerald-50 text-emerald-600' : status === 'Pending Invitation' ? 'bg-amber-50 text-amber-700' : status === 'Invitation Expired' ? 'bg-red-50 text-red-600' : 'bg-slate-100 text-slate-600';
   return (
-    <span className={`inline-flex rounded-md px-3 py-1 text-xs font-black ${status === 'Active' ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-600'}`}>
+    <span className={`inline-flex rounded-md px-3 py-1 text-xs font-black ${tone}`}>
       {status || 'Active'}
     </span>
   );
 }
 
 export function SettingsAccessDeniedPage() {
+  const user = useAuthStore((state) => state.user);
+  const clearSession = useAuthStore((state) => state.clearSession);
+  const logout = () => {
+    clearSession();
+    window.location.replace('/sign-in');
+  };
   return (
     <section className="grid min-h-[60vh] place-items-center">
       <article className="max-w-xl rounded-2xl border border-red-100 bg-white p-8 text-center shadow-sm">
         <ShieldCheck className="mx-auto h-12 w-12 text-red-600" />
         <h1 className="mt-5 text-3xl font-black text-[#06134a]">Access Restricted</h1>
         <p className="mt-3 text-sm font-semibold leading-6 text-slate-500">
-          Users & Roles is available only for Admin users. Please login as Admin to manage team access.
+          Your current role does not have permission to open this page. Use your dashboard to access the modules assigned to you.
         </p>
-        <Link to="/settings" className="mt-6 inline-grid h-11 place-items-center rounded-lg bg-red-600 px-6 text-sm font-black text-white">Back to Settings</Link>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <Link to={firstAccessiblePath(user)} className="inline-grid h-11 place-items-center rounded-lg bg-gradient-to-r from-blue-600 to-violet-600 px-6 text-sm font-black text-white">Go to My Dashboard</Link>
+          <button type="button" onClick={logout} className="inline-grid h-11 place-items-center rounded-lg border border-slate-200 bg-white px-6 text-sm font-black text-[#06134a] hover:bg-slate-50">Logout</button>
+        </div>
       </article>
     </section>
   );
@@ -1047,6 +1089,11 @@ export function SettingsAccessDeniedPage() {
 
 export function UserProfilePage() {
   const { user } = useAuthStore();
+  const [passwordForm,setPasswordForm]=useState({currentPassword:'',newPassword:'',confirmPassword:''});
+  const [passwordMessage,setPasswordMessage]=useState('');
+  const [passwordError,setPasswordError]=useState('');
+  const passwordMutation=useMutation({mutationFn:()=>authApi.changePassword(passwordForm.currentPassword,passwordForm.newPassword),onSuccess:()=>{setPasswordForm({currentPassword:'',newPassword:'',confirmPassword:''});setPasswordMessage('Password changed successfully. Please use the new password for your next login.');setPasswordError('');},onError:(error)=>{setPasswordMessage('');setPasswordError(error.response?.data?.message||'Unable to change password.');}});
+  function changePassword(event){event.preventDefault();if(passwordForm.newPassword!==passwordForm.confirmPassword){setPasswordError('New password and confirmation do not match.');return;}passwordMutation.mutate();}
 
   return (
     <section className="space-y-6">
@@ -1081,6 +1128,11 @@ export function UserProfilePage() {
               </span>
             ))}
           </div>
+        </article>
+        <article className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm xl:col-start-2">
+          <h2 className="text-lg font-black text-[#06134a]">Change Password</h2><p className="mt-1 text-sm font-semibold text-slate-500">Use at least 12 characters with uppercase, lowercase, number and special character.</p>
+          <form onSubmit={changePassword} className="mt-5 grid gap-4 md:grid-cols-2"><TextField label="Current Password" type="password" value={passwordForm.currentPassword} onChange={(value)=>setPasswordForm((current)=>({...current,currentPassword:value}))} required/><TextField label="New Password" type="password" value={passwordForm.newPassword} onChange={(value)=>setPasswordForm((current)=>({...current,newPassword:value}))} required/><TextField label="Confirm New Password" type="password" value={passwordForm.confirmPassword} onChange={(value)=>setPasswordForm((current)=>({...current,confirmPassword:value}))} required/><div className="self-end"><button disabled={passwordMutation.isPending} className="h-11 rounded-lg bg-gradient-to-r from-blue-600 to-violet-600 px-5 text-sm font-black text-white disabled:opacity-60">{passwordMutation.isPending?'Changing…':'Change Password'}</button></div></form>
+          <Notice>{passwordMessage}</Notice><Notice type="error">{passwordError}</Notice>
         </article>
       </div>
     </section>

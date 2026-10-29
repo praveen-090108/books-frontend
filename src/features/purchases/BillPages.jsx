@@ -12,7 +12,7 @@ import { billsApi } from '../../api/billsApi.js';
 import { storageApi } from '../../api/storageApi.js';
 import { ConfirmDialog } from '../../components/ConfirmDialog.jsx';
 import { BankAccountSelect } from '../../components/BankAccountSelect.jsx';
-import intelliaTechLogo from '../../assets/intelliatech-logo-black-tm.png';
+const intelliaTechLogo = '/assets/branding/iral-logo.svg';
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const PAGE_SIZES = [10, 25, 50];

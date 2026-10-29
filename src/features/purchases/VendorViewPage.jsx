@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import { vendorsApi } from '../../api/vendorsApi.js';
 import { ConfirmDialog } from '../../components/ConfirmDialog.jsx';
-import intelliatechLogo from '../../assets/intelliatech-logo-black-tm.png';
+const defaultBrandLogo = '/assets/branding/iral-logo.svg';
 
 const statusClasses = {
   ACTIVE: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
@@ -584,7 +584,7 @@ function StatementPreview({ data }) {
       <div className="vendor-statement-sheet">
         <div className="vendor-statement-company">
           <div className="vendor-statement-logo-wrap">
-            <img src={company.logoUrl || intelliatechLogo} alt={company.name} className="vendor-statement-logo" />
+            <img src={company.logoUrl || defaultBrandLogo} alt={company.name || 'IRAL'} className="vendor-statement-logo" />
           </div>
           <div className="vendor-statement-company-details">
             <h2>{company.name}</h2>

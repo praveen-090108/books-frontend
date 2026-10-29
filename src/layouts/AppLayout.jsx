@@ -20,9 +20,10 @@ import {
 } from 'lucide-react';
 import { BrandLogo, OrganizationHeaderLogo } from '../components/BrandLogo.jsx';
 import { useAuthStore } from '../store/authStore.js';
-import { canAccessModule, canAccessSubmodule } from '../utils/accessControl.js';
+import { canAccessModule, canAccessPath, hasPermission } from '../utils/accessControl.js';
 import { leadApi } from '../api/leadManagementApi.js';
-import { recordsApi } from '../api/recordsApi.js';
+import { authApi } from '../api/authApi.js';
+import { organizationProfileApi } from '../api/organizationProfileApi.js';
 
 const navItems = [
   { to: '/settings', label: 'Settings', icon: Settings },
@@ -61,6 +62,7 @@ const resourceItems = [
 ];
 
 const reportItems = [
+  { to: '/reports/ledger', label: 'Ledger', anyPermissions: ['REPORTS_CUSTOMER_LEDGER_VIEW', 'REPORTS_VENDOR_LEDGER_VIEW'] },
   { to: '/reports/invoice', label: 'Invoice', permission: 'invoice_reports' },
   { to: '/reports/sales', label: 'Sales', permission: 'sales_reports' },
   { to: '/reports/expenses', label: 'Expenses', permission: 'expense_reports' },
@@ -104,10 +106,6 @@ function sidebarSubItemClass(isActive) {
   return `${sidebarSubItemBase} ${isActive ? sidebarSubItemActive : sidebarSubItemInactive}`;
 }
 
-function parseSettingNotes(value) {
-  try { return JSON.parse(value || '{}'); } catch { return {}; }
-}
-
 function resolveBrandLogoUrl(url) {
   if (!url) return '';
   const marker = '/branding/logo/';
@@ -130,26 +128,27 @@ function SidebarNavItem({ to, label, icon: Icon, children }) {
 export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, clearSession } = useAuthStore();
+  const { user, clearSession, updateUser } = useAuthStore();
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isNewMenuOpen, setIsNewMenuOpen] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [isMobileNavigationOpen, setIsMobileNavigationOpen] = useState(false);
   const [leadNotifications, setLeadNotifications] = useState({ content: [], unreadCount: 0 });
-  const organizationQuery = useQuery({
-    queryKey: ['settings', 'organization'],
-    queryFn: () => recordsApi.list({ module: 'settings', type: 'organization', page: 0, size: 1, sort: 'updatedAt,desc' }),
+  const organizationIdentityQuery = useQuery({
+    queryKey: ['organization', 'identity'],
+    queryFn: organizationProfileApi.identity,
     staleTime: 60_000,
   });
-  const brandingQuery = useQuery({
-    queryKey: ['settings', 'branding'],
-    queryFn: () => recordsApi.list({ module: 'settings', type: 'branding', page: 0, size: 1, sort: 'updatedAt,desc' }),
-    staleTime: 60_000,
-  });
-  const organizationRecord = organizationQuery.data?.content?.[0];
-  const brandingRecord = brandingQuery.data?.content?.[0];
-  const organizationName = organizationRecord?.partyName || 'Organization';
-  const organizationLogoUrl = resolveBrandLogoUrl(parseSettingNotes(brandingRecord?.notes).logoUrl);
+  const organizationName = organizationIdentityQuery.data?.organizationName || user?.organizationName || 'Organization';
+  const organizationLogoUrl = resolveBrandLogoUrl(organizationIdentityQuery.data?.logoUrl);
+
+  useEffect(() => {
+    let active = true;
+    authApi.session()
+      .then((freshUser) => { if (active) updateUser(freshUser); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [updateUser]);
 
   useEffect(() => {
     let active = true;
@@ -204,18 +203,28 @@ export function AppLayout() {
   const isAssetActive = location.pathname.startsWith('/asset-management');
   const isLeadActive = location.pathname.startsWith('/lead-management');
   const canUse = (module) => canAccessModule(user, module);
-  const visiblePurchaseItems = purchaseItems.filter((item) => canAccessSubmodule(user, 'purchase', item.permission));
+  const visibleSalesItems = salesItems.filter((item) => canAccessPath(user, item.to));
+  const salesLandingPath = visibleSalesItems[0]?.to || '/profile';
+  const visiblePurchaseItems = purchaseItems.filter((item) => canAccessPath(user, item.to));
   const purchaseLandingPath = visiblePurchaseItems[0]?.to || '/purchases/overview';
-  const visibleLeadItems = leadItems.filter((item) => canAccessSubmodule(user, 'lead', item.permission));
+  const visibleProjectItems = projectItems.filter((item) => canAccessPath(user, item.to));
+  const projectLandingPath = visibleProjectItems[0]?.to || '/profile';
+  const visibleResourceItems = resourceItems.filter((item) => canAccessPath(user, item.to));
+  const resourceLandingPath = visibleResourceItems[0]?.to || '/profile';
+  const visibleAssetItems = assetItems.filter((item) => canAccessPath(user, item.to));
+  const assetLandingPath = visibleAssetItems[0]?.to || '/profile';
+  const visibleLeadItems = leadItems.filter((item) => canAccessPath(user, item.to));
   const leadLandingPath = visibleLeadItems[0]?.to || '/lead-management/dashboard';
-  const visibleReportItems = reportItems.filter((item) => canAccessSubmodule(user, 'reports', item.permission));
+  const visibleReportItems = reportItems.filter((item) => item.anyPermissions
+    ? item.anyPermissions.some((permission) => hasPermission(user, permission))
+    : canAccessPath(user, item.to));
   const reportLandingPath = visibleReportItems[0]?.to || '/reports/invoice';
   const canUseSettings = user?.role === 'admin';
   const visibleNavItems = navItems.filter((item) => {
     if (item.to === '/settings') return canUseSettings;
     return true;
   });
-  const newMenuItems = isLeadActive
+  const newMenuItems = (isLeadActive
     ? [
       ['New Lead', '/lead-management/leads/new'],
       ['New Pipeline', '/lead-management/pipelines/new'],
@@ -251,12 +260,14 @@ export function AppLayout() {
         ['New Expense', '/purchases/expenses/new'],
         ['Add Customer', '/sales/customers/new'],
         ['Add Vendor', '/purchases/vendors/new'],
-      ];
+      ]).filter(([, to]) => canAccessPath(user, to));
 
   const handleLogout = () => {
     setIsUserMenuOpen(false);
     clearSession();
-    navigate('/sign-in', { replace: true });
+    // Force a clean application boot so protected routes and cached queries
+    // cannot restore the page from the previous user's session.
+    window.location.replace('/sign-in');
   };
 
   return (
@@ -282,7 +293,7 @@ export function AppLayout() {
 
           <div className={canUse('sales') ? '' : 'hidden'}>
             <NavLink
-              to="/sales/overview"
+              to={salesLandingPath}
               className={sidebarItemClass(isSalesActive)}
             >
               <ShoppingCart className="h-5 w-5 shrink-0" />
@@ -292,7 +303,7 @@ export function AppLayout() {
 
             {isSalesActive && (
               <div className="ml-4 mt-2 grid gap-1 border-l border-white/10 pl-3">
-                {salesItems.map((item) => (
+                {visibleSalesItems.map((item) => (
                   <NavLink
                     key={item.to}
                     to={item.to}
@@ -332,7 +343,7 @@ export function AppLayout() {
 
           <div className={canUse('project') ? '' : 'hidden'}>
             <NavLink
-              to="/project/overview"
+              to={projectLandingPath}
               className={sidebarItemClass(isProjectActive)}
             >
               <Clock3 className="h-5 w-5 shrink-0" />
@@ -342,7 +353,7 @@ export function AppLayout() {
 
             {isProjectActive && (
               <div className="ml-4 mt-2 grid gap-1 border-l border-white/10 pl-3">
-                {projectItems.map((item) => (
+                {visibleProjectItems.map((item) => (
                   <NavLink
                     key={item.to}
                     to={item.to}
@@ -357,7 +368,7 @@ export function AppLayout() {
 
           <div className={canUse('resources') ? '' : 'hidden'}>
             <NavLink
-              to="/resources/availability"
+              to={resourceLandingPath}
               className={sidebarItemClass(isResourcesActive)}
             >
               <Package className="h-5 w-5 shrink-0" />
@@ -366,14 +377,14 @@ export function AppLayout() {
             </NavLink>
             {isResourcesActive && (
               <div className="ml-4 mt-2 grid gap-1 border-l border-white/10 pl-3">
-                {resourceItems.map((item) => <NavLink key={item.to} to={item.to} className={({ isActive }) => sidebarSubItemClass(isActive)}>{item.label}</NavLink>)}
+                {visibleResourceItems.map((item) => <NavLink key={item.to} to={item.to} className={({ isActive }) => sidebarSubItemClass(isActive)}>{item.label}</NavLink>)}
               </div>
             )}
           </div>
 
           <div className={canUse('asset') ? '' : 'hidden'}>
             <NavLink
-              to="/asset-management/dashboard"
+              to={assetLandingPath}
               className={sidebarItemClass(isAssetActive)}
             >
               <Boxes className="h-5 w-5 shrink-0" />
@@ -383,7 +394,7 @@ export function AppLayout() {
 
             {isAssetActive && (
               <div className="ml-4 mt-2 grid gap-1 border-l border-white/10 pl-3">
-                {assetItems.map((item) => (
+                {visibleAssetItems.map((item) => (
                   <NavLink
                     key={item.to}
                     to={item.to}
@@ -460,7 +471,7 @@ export function AppLayout() {
       </aside>
 
       <div className="min-w-0 lg:pl-[240px]">
-        <header className="sticky top-0 z-20 flex h-[70px] items-center gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur sm:gap-3 sm:px-4 md:gap-5 md:px-8">
+        <header className="print:hidden sticky top-0 z-20 flex h-[70px] items-center gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur sm:gap-3 sm:px-4 md:gap-5 md:px-8">
           <button type="button" onClick={() => setIsMobileNavigationOpen(true)} aria-label="Open navigation" aria-expanded={isMobileNavigationOpen} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 lg:hidden">
             <Menu className="h-5 w-5" />
           </button>

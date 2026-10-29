@@ -576,13 +576,19 @@ function StaffingPage() {
     queryKey: ['records', queryParams],
     queryFn: () => recordsApi.list(queryParams),
   });
+  const customersQuery = useQuery({
+    queryKey: ['records', 'sales', 'customers', 'staffing-navigation'],
+    queryFn: () => recordsApi.list({ module: 'sales', type: 'customers', page: 0, size: 500, sort: 'partyName,asc' }),
+    staleTime: 60_000,
+  });
+  const customerIds = useMemo(() => new Map((customersQuery.data?.content || []).map((customer) => [customerGroupKey(customer.partyName), customer.id])), [customersQuery.data]);
   const baseAssignments = useMemo(() => (listQuery.data?.content || []).map(staffingAssignmentFromRecord), [listQuery.data]);
   const billingQueries = useQueries({ queries: baseAssignments.map((assignment) => ({ queryKey: ['staffing-billing-summary', assignment.id], queryFn: () => resourceLifecycleApi.billingSummary(assignment.id) })) });
   const assignments = useMemo(() => baseAssignments.map((assignment, index) => {
     const summary = billingQueries[index]?.data;
-    if (!summary) return assignment;
-    return { ...assignment, selected: summary.activeResources, resources: `${summary.activeResources} Resource${summary.activeResources === 1 ? '' : 's'}`, billingAmount: Number(summary.currentMonthlyBilling || 0), billing: money(summary.currentMonthlyBilling, summary.currency), monthlyBilling: money(summary.currentMonthlyBilling, summary.currency), upcomingReleases: summary.upcomingReleases, closedResources: summary.closedResources };
-  }), [baseAssignments, billingQueries]);
+    if (!summary) return { ...assignment, customerId: customerIds.get(customerGroupKey(assignment.customer)) };
+    return { ...assignment, customerId: customerIds.get(customerGroupKey(assignment.customer)), selected: summary.activeResources, resources: `${summary.activeResources} Resource${summary.activeResources === 1 ? '' : 's'}`, billingAmount: Number(summary.currentMonthlyBilling || 0), billing: money(summary.currentMonthlyBilling, summary.currency), monthlyBilling: money(summary.currentMonthlyBilling, summary.currency), upcomingReleases: summary.upcomingReleases, closedResources: summary.closedResources };
+  }), [baseAssignments, billingQueries, customerIds]);
   useEffect(() => { setPage(0); }, [search, status, sowStatus]);
   useEffect(() => { if (page > 0 && Number(listQuery.data?.totalPages || 0) <= page) setPage(Math.max(0, Number(listQuery.data?.totalPages || 1) - 1)); }, [listQuery.data?.totalPages, page]);
   const summary = useMemo(() => {
@@ -1745,7 +1751,7 @@ function StaffingCardGrid({ assignments = [], pageData, page, pageSize, onPageCh
               <div className="mt-3 flex items-center gap-3">
                 <CompanyMark name={assignment.customer} />
                 <div className="min-w-0">
-                  <Link to={`/project/staffing/${assignment.id}`} className="block truncate font-black text-blue-700 hover:underline">{assignment.customer}</Link>
+                  {assignment.customerId?<Link to={`/sales/customers/${assignment.customerId}`} state={{from:'/project/staffing'}} className="block truncate font-black text-blue-700 hover:underline">{assignment.customer}</Link>:<span className="block truncate font-black">{assignment.customer}</span>}
                   <p className="mt-0.5 truncate text-xs font-semibold text-slate-500">Client: {assignment.customer}</p>
                   <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-slate-500"><CalendarDays className="h-3.5 w-3.5" />{assignment.startDate} – {assignment.sowEndDate === '-' ? 'No End Date' : assignment.sowEndDate}</p>
                 </div>
@@ -1787,7 +1793,8 @@ function StaffingTable({ assignments = [], pageData, page, pageSize, onPageChang
     const groups = new Map();
     assignments.forEach((assignment) => {
       const key = customerGroupKey(assignment.customer);
-      const group = groups.get(key) || { key, customer: assignment.customer.trim(), assignments: [], activeResourceNames: new Set(), billing: 0, currencies: new Set() };
+      const group = groups.get(key) || { key, customer: assignment.customer.trim(), customerId: assignment.customerId, assignments: [], activeResourceNames: new Set(), billing: 0, currencies: new Set() };
+      if (!group.customerId && assignment.customerId) group.customerId = assignment.customerId;
       group.assignments.push(assignment);
       if (Number(assignment.selected || 0) > 0) group.activeResourceNames.add(String(assignment.selectedResource || '').trim().toLowerCase());
       group.billing += Number(assignment.billingAmount || 0);
@@ -1847,7 +1854,7 @@ function StaffingTable({ assignments = [], pageData, page, pageSize, onPageChang
                   </button>
                   <CompanyMark name={group.customer} />
                   <div>
-                    <p className="font-black">{group.customer}</p>
+                    {group.customerId?<Link to={`/sales/customers/${group.customerId}`} state={{from:'/project/staffing'}} className="font-black text-blue-700 hover:underline">{group.customer}</Link>:<p className="font-black">{group.customer}</p>}
                     <p className="text-xs font-bold text-slate-500">{group.resources} Active Resource{group.resources === 1 ? '' : 's'}</p>
                   </div>
                 </div>

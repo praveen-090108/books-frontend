@@ -2,7 +2,8 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppLayout } from '../layouts/AppLayout.jsx';
 import { DashboardPage } from '../pages/DashboardPage.jsx';
 import { CustomersPage } from '../pages/CustomersPage.jsx';
-import { ForgotPasswordPage, LoginPage, ResetPasswordPage } from '../features/auth/LoginPage.jsx';
+import { AcceptInvitationPage, ForgotPasswordPage, LoginPage, ResetPasswordPage } from '../features/auth/LoginPage.jsx';
+import { RegisterPage, VerifyEmailPage } from '../features/auth/RegisterPage.jsx';
 import { SalesCreditNoteViewPage, SalesCustomerViewPage, SalesEditPage, SalesFormPage, SalesInvoiceViewPage, SalesListPage, SalesOrderViewPage, SalesOverviewPage, SalesQuoteViewPage } from '../features/sales/SalesPages.jsx';
 import { PurchaseEditPage, PurchaseFormPage, PurchaseListPage, PurchaseOverviewPage } from '../features/purchases/PurchasePages.jsx';
 import { PurchaseOrderFormPage, PurchaseOrderListPage, PurchaseOrderViewPage } from '../features/purchases/PurchaseOrderPages.jsx';
@@ -12,6 +13,7 @@ import { VendorFormPage, VendorListPage } from '../features/purchases/VendorPage
 import { VendorViewPage } from '../features/purchases/VendorViewPage.jsx';
 import { ProjectPage } from '../features/project/ProjectPages.jsx';
 import { ReportsPage } from '../features/reports/ReportsPage.jsx';
+import { LedgerStatementPage } from '../features/reports/LedgerStatementPage.jsx';
 import { AddResourcePage, ResourceDetailsPage, ResourcesListPage } from '../features/resources/ResourcesPages.jsx';
 import { ResourceAvailabilityDashboard } from '../features/resources/ResourceAvailabilityDashboard.jsx';
 import {
@@ -54,6 +56,7 @@ import { BankAccountMasterPage } from '../features/settings/BankAccountMasterPag
 import { DomainIndustryMasterPage } from '../features/settings/DomainIndustryMasterPage.jsx';
 import { ItemCategoryMasterPage } from '../features/settings/ItemCategoryMasterPage.jsx';
 import { IrpSettingsPage } from '../features/settings/IrpSettingsPage.jsx';
+import { EmailIntegrationSettingsPage, S3IntegrationSettingsPage } from '../features/settings/IntegrationSettingsPages.jsx';
 import { useAuthStore } from '../store/authStore.js';
 import {
   CompaniesPage, ContactsPage, EntityDetailsPage, LeadDashboardPage,
@@ -63,8 +66,9 @@ import {
 import { LeadReportsPage } from '../features/leads/LeadReportsPage.jsx';
 import { LeadEntityFormPage } from '../features/leads/LeadEntityFormPage.jsx';
 import { LeadDetailsPage } from '../features/leads/LeadDetailsPage.jsx';
-import { canAccessModule, hasPermission, moduleForPath } from '../utils/accessControl.js';
+import { canAccessPath, firstAccessiblePath, hasPermission } from '../utils/accessControl.js';
 import { LandingPage } from '../features/landing/LandingPage.jsx';
+import { PlatformDashboardPage, PlatformLayout, PlatformOrganizationsPage, RequirePlatformAdmin } from '../features/platform/PlatformPages.jsx';
 
 function RequireAuth({ children, roles }) {
   const location = useLocation();
@@ -78,8 +82,8 @@ function RequireAuth({ children, roles }) {
     return <SettingsAccessDeniedPage />;
   }
 
-  if (!roles?.length && !canAccessModule(user, moduleForPath(location.pathname))) {
-    return <SettingsAccessDeniedPage />;
+  if (!roles?.length && !canAccessPath(user, location.pathname)) {
+    return <Navigate to={firstAccessiblePath(user)} replace />;
   }
 
   return children;
@@ -96,8 +100,17 @@ export function AppRoutes() {
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LandingPage />} />
       <Route path="/sign-in" element={<LoginPage />} />
+      <Route path="/platform/login" element={<LoginPage platform />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
+      <Route element={<RequirePlatformAdmin><PlatformLayout /></RequirePlatformAdmin>}>
+        <Route path="/platform/dashboard" element={<PlatformDashboardPage />} />
+        <Route path="/platform/organizations" element={<PlatformOrganizationsPage />} />
+        <Route path="/platform/settings/email" element={<EmailIntegrationSettingsPage platform />} />
+      </Route>
       <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
         <Route path="/profile" element={<UserProfilePage />} />
         <Route path="/dashboard" element={<RequirePermission permission="DASHBOARD_OVERVIEW_VIEW"><DashboardPage /></RequirePermission>} />
@@ -162,6 +175,9 @@ export function AppRoutes() {
         <Route path="/reports/sales-expenses/:month" element={<ReportsPage type="sales-expenses-detail" />} />
         <Route path="/reports/gst" element={<ReportsPage type="gst" />} />
         <Route path="/reports/tds" element={<ReportsPage type="tds" />} />
+        <Route path="/reports/ledger" element={<LedgerStatementPage defaultPartyType="CUSTOMER" />} />
+        <Route path="/reports/customer-ledger" element={<Navigate to="/reports/ledger" replace />} />
+        <Route path="/reports/vendor-ledger" element={<Navigate to="/reports/ledger" replace />} />
         <Route path="/project" element={<Navigate to="/project/overview" replace />} />
         <Route path="/project/overview" element={<ProjectPage type="overview" />} />
         <Route path="/project/staffing" element={<ProjectPage type="staffing" />} />
@@ -236,6 +252,7 @@ export function AppRoutes() {
         <Route path="/settings/masters/domain-industries" element={<RequireAuth roles={['admin']}><DomainIndustryMasterPage /></RequireAuth>} />
         <Route path="/settings/masters/item-categories" element={<RequireAuth roles={['admin']}><ItemCategoryMasterPage /></RequireAuth>} />
         <Route path="/settings/irp" element={<RequireAuth roles={['admin']}><IrpSettingsPage /></RequireAuth>} />
+        <Route path="/settings/integrations/s3" element={<RequireAuth roles={['admin']}><S3IntegrationSettingsPage /></RequireAuth>} />
         <Route path="/settings/access-denied" element={<SettingsAccessDeniedPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
