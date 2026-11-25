@@ -62,6 +62,9 @@ export const permissionRegistry = [
     ['ASSET_REPORTS', 'Asset Reports', '/asset-management/dashboard', report],
     ['LEAD_REPORTS', 'Lead Reports', '/lead-management/reports', report],
   ]},
+  { code: 'SETTINGS', name: 'Settings', items: [
+    ['BANK_ACCOUNTS', 'Bank Accounts & Balances', '/settings/bank-accounts/overview', crud, ['TRANSFER', 'REVERSE_TRANSFER', 'INITIALIZE_OPENING_BALANCE']],
+  ]},
 ].map((module, moduleIndex) => ({
   ...module,
   order: moduleIndex,

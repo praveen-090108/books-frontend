@@ -37,6 +37,8 @@ const accessLinks = [
   { to: '/settings/roles', label: 'Roles', description: 'Control permissions by module and responsibility.' },
 ];
 const masterLinks = [
+  { to: '/settings/bank-accounts/overview', label: 'Bank Account Overview', description: 'View Countable and Non-Countable balances, statements and internal transfers.' },
+  { to: '/settings/masters/lead-sources', label: 'Lead Sources', description: 'Manage Lead Source dropdown values used by Leads, Contacts and Companies.' },
   { to: '/settings/masters/item-categories', label: 'Item Categories', description: 'Manage IT service categories used by Items.' },
   { to: '/settings/masters/bank-accounts', label: 'Bank Accounts', description: 'Manage centralized bank accounts used across financial transactions.' },
   { to: '/settings/masters/expense-accounts', label: 'Expense Accounts', description: 'Manage active Expense Account dropdown values and historical usage.' },

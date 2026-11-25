@@ -18,7 +18,7 @@ const EMPTY_FORM = {
   invoiceNumber: '', hsnCode: '', sacCode: '', gstTreatment: 'UNREGISTERED_BUSINESS',
   sourceOfSupplyCode: '', destinationOfSupplyCode: '', taxId: '', amountType: 'TAX_EXCLUSIVE',
   amount: '', tdsDeducted: '', currency: 'INR - Indian Rupee', referenceNumber: '', description: '', notes: '',
-  paymentMode: '', paidThrough: '', bankAccountId: '', projectName: '', status: 'PAID', attachmentName: '', attachmentUrl: '',
+  paymentMode: '', paidThrough: '', bankAccountId: '', balanceCategory: 'COUNTABLE', projectName: '', status: 'PAID', attachmentName: '', attachmentUrl: '',
 };
 
 const STATUS_STYLES = {
@@ -173,6 +173,7 @@ function normalizeExpense(record) {
     sourceOfSupplyCode: record.sourceOfSupplyCode || '',
     destinationOfSupplyCode: record.destinationOfSupplyCode || '',
     bankAccountId: record.bankAccountId ? String(record.bankAccountId) : '',
+    balanceCategory: record.balanceCategory || 'COUNTABLE',
     amount: record.taxSummary?.enteredAmount ?? '',
     tdsDeducted: record.tdsDeducted ?? '',
   };
@@ -305,6 +306,7 @@ export function ExpenseFormPage() {
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               <SelectInput label="Payment Mode" value={form.paymentMode} onChange={(value) => update('paymentMode', value)} options={filters.paymentModes || []} />
               <BankAccountSelect label="Bank Account" value={form.bankAccountId} onChange={(value) => update('bankAccountId', value)} currency={String(form.currency || '').slice(0, 3)} required={bankAccountRequired} error={errors.bankAccountId} includeInactive={editing} />
+              <SelectInput label="Balance Type" value={form.balanceCategory} onChange={(value) => update('balanceCategory', value)} options={[{value:'COUNTABLE',label:'Countable'},{value:'NON_COUNTABLE',label:'Non-Countable'}]} required={Boolean(form.bankAccountId)} />
               <TextInput label="TDS Deducted" type="number" min="0" step="0.01" value={form.tdsDeducted} onChange={(value) => update('tdsDeducted', value)} placeholder="0.00" hint="Optional" error={errors.tdsDeducted} />
               <TextInput label="Project / Customer" value={form.projectName} onChange={(value) => update('projectName', value)} placeholder="Optional association" />
               <SelectInput label="Currency" value={form.currency} onChange={(value) => update('currency', value)} options={['INR - Indian Rupee', 'USD - US Dollar', 'EUR - Euro', 'GBP - British Pound']} required />

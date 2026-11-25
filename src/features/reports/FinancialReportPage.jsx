@@ -6,6 +6,7 @@ import {
   IndianRupee, Percent, Printer, ReceiptText, RefreshCw, TrendingUp, WalletCards,
 } from 'lucide-react';
 import { recordsApi } from '../../api/recordsApi.js';
+import { httpClient } from '../../api/httpClient.js';
 import { expensesApi } from '../../api/expensesApi.js';
 import { paymentReceivedApi } from '../../api/paymentReceivedApi.js';
 import { formatCurrency } from '../../utils/formatCurrency.js';
@@ -16,6 +17,8 @@ const MONTH_FORMAT = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'n
 function number(value) { const parsed = Number(value); return Number.isFinite(parsed) ? parsed : 0; }
 function money(value) { return formatCurrency(number(value)); }
 function dateValue(value) { return value ? String(value).slice(0, 10) : ''; }
+function reportDate(value) { return dateValue(value).split('-').reverse().join('-') || '—'; }
+function bankMoney(value, currency) { return new Intl.NumberFormat('en-IN', { style: 'currency', currency }).format(number(value)); }
 function monthKey(value) { return dateValue(value).slice(0, 7); }
 function monthLabel(key) { if (!key) return '-'; const [year, month] = key.split('-').map(Number); return MONTH_FORMAT.format(new Date(year, month - 1, 1)); }
 function parseNotes(value) { try { return value ? JSON.parse(value) : {}; } catch { return {}; } }
@@ -148,6 +151,27 @@ function QuickSummary({ totals, gst }) { const rows = gst ? [['Total Output GST'
 
 function MonthDetailPage({ month }) {
   const data = useReportData();
+  const banking = useQuery({
+    queryKey: ['sales-expenses-bank-activity', month],
+    queryFn: async () => (await httpClient.get('/bank-balances/monthly-report', { params: { month } })).data,
+  });
+  const balanceLabel = (value) => ({ COUNTABLE: 'Countable', NON_COUNTABLE: 'Non-Countable' })[value] || '—';
+  const byInvoice = new Map();
+  for (const payment of data.payments) {
+    if (payment.reversed || payment.status !== 'Paid' || !payment.paymentDate || monthKey(payment.paymentDate) > month || number(payment.netBankCredit) <= 0) continue;
+    const account = payment.depositAccount || payment.bankAccountName;
+    if (!account) continue;
+    for (const allocation of payment.allocations || []) {
+      if (number(allocation.paymentApplied) <= 0) continue;
+      const accounts = byInvoice.get(String(allocation.invoiceId)) || new Set();
+      accounts.add(`${account} · ${balanceLabel(payment.balanceCategory)}`);
+      byInvoice.set(String(allocation.invoiceId), accounts);
+    }
+  }
+  const postedBankEntries = (source, direction) => (banking.data?.entries || []).filter(
+    (row) => row.source_type === source && row.direction === direction && row.transaction_type !== 'REVERSAL',
+  );
+  const bankLabel = (row) => `${row.account_name} · ${balanceLabel(row.balance_category)}`;
   const invoices = data.invoices.map(toSales).filter((row) => monthKey(row.date) === month);
   const credits = data.credits.map(toSales).filter((row) => monthKey(row.date) === month);
   const expenses = data.expenses.map(toExpense).filter((row) => monthKey(row.date) === month);
@@ -156,7 +180,42 @@ function MonthDetailPage({ month }) {
   const saleTotal = grossSales - returns;
   const expenseTotal = expenses.reduce((sum, row) => sum + row.amount, 0); const profit = saleTotal - expenseTotal;
   const incomeRows = [...invoices.map((row) => ({ ...row, entryType: 'Invoice', displayAmount: row.amount })), ...credits.map((row) => ({ ...row, entryType: 'Credit Note', displayAmount: -row.amount }))].sort((a, b) => a.date.localeCompare(b.date));
-  return <section className="space-y-4 text-[#06134a]"><ReportHeader title={`Sales & Expenses (P&L) Report - ${monthLabel(month)}`} subtitle="Detailed income and expenses for the selected month" onExport={() => csvDownload(`p-and-l-${month}.csv`, ['Type', 'Description', 'Date', 'Party', 'Amount'], [...incomeRows.map((row) => [row.entryType, row.description, row.date, row.party, row.displayAmount]), ...expenses.map((row) => ['Expense', row.description, row.date, row.party, row.amount])])} />
-    {data.isLoading ? <Notice>Loading month details...</Notice> : data.isError ? <Notice error>Month details could not be loaded from the backend.</Notice> : <><SummaryCards type="sales-expenses" totals={{ netSales: saleTotal, expense: expenseTotal, profit, margin: saleTotal ? profit / saleTotal * 100 : 0 }} sales={invoices} expenses={expenses} payments={[]} /><label className="block max-w-[220px]"><span className="mb-1 block text-[11px] font-bold text-slate-600">Month</span><input type="month" value={month || ''} readOnly className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-xs font-semibold" /></label><div className="grid gap-4 xl:grid-cols-2"><SimpleTable title="Income (Sales) Details" headers={['#', 'Type', 'Description', 'Date', 'Party', 'Amount']} rows={incomeRows.map((row, index) => [index + 1, row.entryType, row.description, row.date, row.party, money(row.displayAmount)])} /><SimpleTable title="Expenses Details" headers={['#', 'Description', 'Date', 'Party', 'Amount', 'GST Paid']} rows={expenses.map((row, index) => [index + 1, row.description, row.date, row.party, money(row.amount), money(row.tax)])} /></div><QuickSummary totals={{ netSales: saleTotal, expense: expenseTotal, profit }} /></>}
+  const income = [
+    ...incomeRows.map((row) => ({ ...row, bank: row.entryType === 'Invoice' ? [...(byInvoice.get(String(row.id)) || [])].join('; ') || '—' : '—' })),
+    ...postedBankEntries('OPENING_BALANCE', 'IN').map((row) => ({
+      entryType: 'Direct balance addition', description: row.description || 'Opening balance',
+      date: row.transaction_date, party: '—', bank: bankLabel(row), displayAmount: row.amount, currency: row.currency_code,
+    })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
+  const expenseBank = new Map(data.expenses.map((row) => [row.id, row]));
+  const expenseDetails = [
+    ...expenses.map((row) => {
+      const source = expenseBank.get(row.id);
+      const account = source?.bankAccountName || source?.paidThrough;
+      return { ...row, bank: account && String(source.status).toUpperCase() === 'PAID' ? `${account} · ${balanceLabel(source.balanceCategory)}` : '—' };
+    }),
+    ...postedBankEntries('BILL_PAYMENT', 'OUT').map((row) => ({
+      description: row.reference_number || row.description || 'Vendor payment', date: row.transaction_date,
+      party: '—', bank: bankLabel(row), amount: row.amount, currency: row.currency_code, tax: null,
+    })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
+  const totals = { netSales: saleTotal, expense: expenseTotal, profit, margin: saleTotal ? profit / saleTotal * 100 : 0 };
+  const exportRows = () => csvDownload(`p-and-l-${month}.csv`, ['Type', 'Description', 'Date', 'Party', 'Bank Account / Balance Type', 'Amount', 'Currency'], [
+    ...income.map((row) => [row.entryType, row.description, reportDate(row.date), row.party, row.bank, row.displayAmount, row.currency || 'INR']),
+    ...expenseDetails.map((row) => [row.tax == null ? 'Vendor payment' : 'Expense', row.description, reportDate(row.date), row.party, row.bank, row.amount, row.currency || 'INR']),
+  ]);
+  return <section className="space-y-4 text-[#06134a]">
+    <ReportHeader title={`Sales & Expenses (P&L) Report - ${monthLabel(month)}`} subtitle="Detailed income and expenses for the selected month" onExport={exportRows} />
+    {data.isLoading ? <Notice>Loading month details...</Notice> : data.isError ? <Notice error>Month details could not be loaded from the backend.</Notice> : <>
+      <SummaryCards type="sales-expenses" totals={totals} sales={invoices} expenses={expenses} payments={[]} />
+      <label className="block max-w-[220px]"><span className="mb-1 block text-[11px] font-bold text-slate-600">Month</span><input type="month" value={month || ''} readOnly className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-xs font-semibold" /></label>
+      <div className="grid items-start gap-4 2xl:grid-cols-2">
+        <SimpleTable title="Income (Sales) Details" headers={['#', 'Type', 'Description', 'Date', 'Party', 'Bank Account / Balance Type', 'Amount']} rows={income.map((row, index) => [index + 1, row.entryType, row.description, reportDate(row.date), row.party, row.bank, row.currency ? bankMoney(row.displayAmount, row.currency) : money(row.displayAmount)])} />
+        <SimpleTable title="Expenses Details" headers={['#', 'Description', 'Date', 'Party', 'Bank Account / Balance Type', 'Amount', 'GST Paid']} rows={expenseDetails.map((row, index) => [index + 1, row.description, reportDate(row.date), row.party, row.bank, row.currency ? bankMoney(row.amount, row.currency) : money(row.amount), row.tax == null ? '—' : money(row.tax)])} />
+      </div>
+      {banking.isLoading ? <Notice>Loading bank activity…</Notice> : banking.isError ? <Notice error>Bank activity could not be loaded.</Notice> :
+        <SimpleTable title={`Quick Insight — Active bank accounts · ${monthLabel(month)}`} headers={['Bank Account', 'Currency', 'Month Net Movement', 'Closing Countable', 'Closing Non-Countable', 'Closing Balance']} rows={banking.data.balances.map((row) => [row.account_name, row.currency_code, ...[row.month_movement, row.countable, row.non_countable, row.closing].map((value) => bankMoney(value, row.currency_code))])} />}
+      <QuickSummary totals={totals} />
+    </>}
   </section>;
 }

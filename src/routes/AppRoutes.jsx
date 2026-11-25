@@ -53,7 +53,9 @@ import {
 import { RoleDetailsPage, RoleFormPage, RolesPage } from '../features/settings/RoleManagementPages.jsx';
 import { ExpenseAccountMasterPage } from '../features/settings/ExpenseAccountMasterPage.jsx';
 import { BankAccountMasterPage } from '../features/settings/BankAccountMasterPage.jsx';
+import { BankBalanceOverviewPage } from '../features/settings/BankBalanceOverviewPage.jsx';
 import { DomainIndustryMasterPage } from '../features/settings/DomainIndustryMasterPage.jsx';
+import { LeadSourceMasterPage } from '../features/settings/LeadSourceMasterPage.jsx';
 import { ItemCategoryMasterPage } from '../features/settings/ItemCategoryMasterPage.jsx';
 import { IrpSettingsPage } from '../features/settings/IrpSettingsPage.jsx';
 import { EmailIntegrationSettingsPage, S3IntegrationSettingsPage } from '../features/settings/IntegrationSettingsPages.jsx';
@@ -249,7 +251,9 @@ export function AppRoutes() {
         <Route path="/settings/roles/:id/edit" element={<RequireAuth roles={['admin']}><RoleFormPage /></RequireAuth>} />
         <Route path="/settings/masters/expense-accounts" element={<RequireAuth roles={['admin']}><ExpenseAccountMasterPage /></RequireAuth>} />
         <Route path="/settings/masters/bank-accounts" element={<RequireAuth roles={['admin']}><BankAccountMasterPage /></RequireAuth>} />
+        <Route path="/settings/bank-accounts/overview" element={<RequireAuth><BankBalanceOverviewPage /></RequireAuth>} />
         <Route path="/settings/masters/domain-industries" element={<RequireAuth roles={['admin']}><DomainIndustryMasterPage /></RequireAuth>} />
+        <Route path="/settings/masters/lead-sources" element={<RequireAuth roles={['admin']}><LeadSourceMasterPage /></RequireAuth>} />
         <Route path="/settings/masters/item-categories" element={<RequireAuth roles={['admin']}><ItemCategoryMasterPage /></RequireAuth>} />
         <Route path="/settings/irp" element={<RequireAuth roles={['admin']}><IrpSettingsPage /></RequireAuth>} />
         <Route path="/settings/integrations/s3" element={<RequireAuth roles={['admin']}><S3IntegrationSettingsPage /></RequireAuth>} />

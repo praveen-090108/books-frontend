@@ -39,7 +39,7 @@ const PAYMENT_MODES = ['Cash', 'Bank Transfer', 'UPI', 'Credit Card', 'Debit Car
 const PAGE_SIZES = [10, 25, 50];
 const emptyForm = {
   customerId: '', amountReceived: '', paymentDate: new Date().toISOString().slice(0, 10), paymentMode: '',
-  depositAccount: '', bankAccountId: '', referenceNumber: '', tdsDeducted: false, tdsPercentage: '', tdsAmount: '',
+  depositAccount: '', bankAccountId: '', balanceCategory: 'COUNTABLE', referenceNumber: '', tdsDeducted: false, tdsPercentage: '', tdsAmount: '',
   tdsSectionCode: '', tdsCertificateNumber: '', tdsCertificateDate: '', tdsRemarks: '', bankCharges: '',
   notes: '', attachmentUrl: '', sendThankYouEmail: true, bankAccountName: '', bankName: '',
   maskedAccountNumber: '', transactionId: '', chequeNumber: '', chequeDate: '',
@@ -181,6 +181,7 @@ export function PaymentReceivedFormPage() {
       customerId: String(payment.customerId || ''), amountReceived: String(payment.grossAmountReceived || ''),
       paymentDate: payment.paymentDate || '', paymentMode: payment.paymentMode || '', depositAccount: payment.depositAccount || '',
       bankAccountId: payment.bankAccountId ? String(payment.bankAccountId) : '',
+      balanceCategory: payment.balanceCategory || 'COUNTABLE',
       referenceNumber: payment.referenceNumber || '', tdsDeducted: Number(payment.tdsAmount || 0) > 0,
       tdsPercentage: String(payment.tdsPercentage || ''), tdsAmount: String(payment.tdsAmount || ''),
       tdsSectionCode: payment.tdsSectionCode || '', tdsCertificateNumber: payment.tdsCertificateNumber || '',
@@ -246,6 +247,7 @@ export function PaymentReceivedFormPage() {
     if (!allocations.length) return setError('Allocate the payment to at least one invoice.');
     if (number(form.amountReceived) > 0 && !form.paymentMode) return setError('Payment mode is required.');
     if (number(form.amountReceived) > 0 && !['Cash', 'Other'].includes(form.paymentMode) && !form.bankAccountId) return setError('Deposit To / Bank Account is required.');
+    if (form.bankAccountId && !form.balanceCategory) return setError('Balance Type is required.');
     if (Math.abs(calculations.unallocated) > 0.009) return setError('Allocate the full available settlement before saving.');
     const exceeded = allocations.find(({ invoice, row }) => number(row.paymentApplied) + number(row.tdsApplied) + number(row.creditApplied) > number(invoice.balanceDue) + 0.009);
     if (exceeded) return setError(`Allocation for ${exceeded.invoice.invoiceNumber} exceeds its outstanding balance.`);
@@ -277,6 +279,7 @@ export function PaymentReceivedFormPage() {
         </FormSection>
         <FormSection title="Bank Details (for this payment)">
           <BankAccountSelect label="Deposit To / Bank Account" value={form.bankAccountId} onChange={(value)=>updateForm('bankAccountId',value)} currency={invoices[0]?.currency || 'INR'} required={number(form.amountReceived)>0&&!['Cash','Other'].includes(form.paymentMode)} includeInactive={isEdit}/>
+          <SelectField label="Balance Type" required value={form.balanceCategory} onChange={(value) => updateForm('balanceCategory', value)} options={[{value:'COUNTABLE',label:'Countable'},{value:'NON_COUNTABLE',label:'Non-Countable'}]} />
           <InputField label="Transaction ID" value={form.transactionId} onChange={(value) => updateForm('transactionId', value)} />
           {form.paymentMode === 'Cheque' && <div className="grid gap-3 sm:grid-cols-2"><InputField label="Cheque Number" value={form.chequeNumber} onChange={(value) => updateForm('chequeNumber', value)} /><InputField label="Cheque Date" type="date" value={form.chequeDate} onChange={(value) => updateForm('chequeDate', value)} /></div>}
           <InputField label="Bank Charges" type="number" prefix="₹" value={form.bankCharges} onChange={(value) => updateForm('bankCharges', value)} />
@@ -364,7 +367,10 @@ function PageTitle({ title, subtitle, back, actions }) {
 function FormSection({ title, children }) { return <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="text-base font-black text-[#06134a]">{title}</h2>{children}</section>; }
 function FieldLabel({ label, required, children }) { return <label className="block text-xs font-bold text-[#06134a]"><span className="mb-2 block">{label}{required && <span className="text-red-600"> *</span>}</span>{children}</label>; }
 function InputField({ label, required, type = 'text', value, onChange, prefix, suffix, placeholder }) { return <FieldLabel label={label} required={required}><span className="relative block">{prefix && <span className="absolute left-3 top-2.5 text-sm font-bold text-slate-500">{prefix}</span>}<input type={type} min={type === 'number' ? '0' : undefined} step={type === 'number' ? '0.01' : undefined} value={value || ''} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className={`form-control ${prefix ? 'pl-8' : ''} ${suffix ? 'pr-8' : ''}`} />{suffix && <span className="absolute right-3 top-2.5 text-sm font-bold text-slate-500">{suffix}</span>}</span></FieldLabel>; }
-function SelectField({ label, required, value, onChange, options }) { return <FieldLabel label={label} required={required}><select value={value} onChange={(event) => onChange(event.target.value)} className="form-control"><option value="">Select {label.toLowerCase()}</option>{options.map((option) => <option key={option}>{option}</option>)}</select></FieldLabel>; }
+function SelectField({ label, required, value, onChange, options }) { return <FieldLabel label={label} required={required}><select value={value} onChange={(event) => onChange(event.target.value)} className="form-control"><option value="">Select {label.toLowerCase()}</option>{options.map((option) => {
+        const optionValue = typeof option === 'string' ? option : option.value;
+        return <option key={optionValue} value={optionValue}>{typeof option === 'string' ? option : option.label}</option>;
+      })}</select></FieldLabel>; }
 function RadioCard({ checked, onChange, label }) { return <label className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm font-bold ${checked ? 'border-red-500 bg-red-50 text-red-700' : 'border-slate-200 text-slate-700'}`}><input type="radio" checked={checked} onChange={onChange} />{label}</label>; }
 function AllocationInput({ disabled, value, onChange }) { return <td className="px-2 py-2"><input disabled={disabled} type="number" min="0" step="0.01" value={value || ''} onChange={(event) => onChange(event.target.value)} className="h-9 w-28 rounded-md border border-slate-200 px-2 text-right font-bold outline-none focus:border-red-400 disabled:bg-slate-100" /></td>; }
 function MoneyCell({ value, strong }) { return <td className={`px-2 py-3 text-right tabular-nums ${strong ? 'font-black' : 'font-semibold'}`}>{formatCurrency(number(value))}</td>; }

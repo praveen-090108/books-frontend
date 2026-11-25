@@ -219,11 +219,14 @@ export function AppLayout() {
     ? item.anyPermissions.some((permission) => hasPermission(user, permission))
     : canAccessPath(user, item.to));
   const reportLandingPath = visibleReportItems[0]?.to || '/reports/invoice';
-  const canUseSettings = user?.role === 'admin';
+  const canViewBankBalances = hasPermission(user, 'SETTINGS_BANK_ACCOUNTS_VIEW');
+  const canUseSettings = user?.role === 'admin' || canViewBankBalances;
   const visibleNavItems = navItems.filter((item) => {
     if (item.to === '/settings') return canUseSettings;
     return true;
-  });
+  }).map((item) => item.to === '/settings' && user?.role !== 'admin' && canViewBankBalances
+    ? { ...item, to: '/settings/bank-accounts/overview' }
+    : item);
   const newMenuItems = (isLeadActive
     ? [
       ['New Lead', '/lead-management/leads/new'],

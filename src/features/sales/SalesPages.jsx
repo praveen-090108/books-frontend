@@ -2145,6 +2145,7 @@ function RecordPaymentDialog({ open, invoice, lifecycle, payment, balanceDue, ta
   const [referenceNumber, setReferenceNumber] = useState('');
   const [depositAccount, setDepositAccount] = useState('');
   const [bankAccountId, setBankAccountId] = useState('');
+  const [balanceCategory, setBalanceCategory] = useState('COUNTABLE');
   const [amountReceived, setAmountReceived] = useState('0');
   const [bankCharges, setBankCharges] = useState('0');
   const [creditApplied, setCreditApplied] = useState('0');
@@ -2182,6 +2183,7 @@ function RecordPaymentDialog({ open, invoice, lifecycle, payment, balanceDue, ta
     setReferenceNumber(payment?.referenceNumber || '');
     setDepositAccount(payment?.depositAccount || '');
     setBankAccountId(payment?.bankAccountId ? String(payment.bankAccountId) : '');
+    setBalanceCategory(payment?.balanceCategory || 'COUNTABLE');
     setAmountReceived(String(payment?.grossAmountReceived ?? roundCurrency(balanceDue || 0)));
     setBankCharges(String(payment?.bankCharges ?? 0));
     setCreditApplied(String(payment?.creditApplied ?? 0));
@@ -2236,6 +2238,7 @@ function RecordPaymentDialog({ open, invoice, lifecycle, payment, balanceDue, ta
     if (gross <= 0 && tds <= 0 && credit <= 0) return setValidationMessage('Enter an amount received, TDS amount, or credit applied.');
     if (gross > 0 && !paymentMode) return setValidationMessage('Payment Mode is required.');
     if (gross > 0 && !['Cash', 'Other'].includes(paymentMode) && !bankAccountId) return setValidationMessage('Deposit To / Bank Account is required for this payment mode.');
+    if (bankAccountId && !balanceCategory) return setValidationMessage('Balance Type is required.');
     if (charges < 0 || charges > gross) return setValidationMessage('Bank Charges must be between zero and Amount Received.');
     if (Number(tdsPercentage || 0) < 0 || Number(tdsPercentage || 0) > 100) return setValidationMessage('TDS Percentage must be between 0 and 100.');
     if (tds > configuredBase) return setValidationMessage('TDS Amount cannot exceed the configured TDS base.');
@@ -2260,6 +2263,7 @@ function RecordPaymentDialog({ open, invoice, lifecycle, payment, balanceDue, ta
       paymentMode: gross > 0 ? paymentMode : null,
       depositAccount: gross > 0 ? depositAccount : null,
       bankAccountId: gross > 0 && bankAccountId ? Number(bankAccountId) : null,
+      balanceCategory: gross > 0 && bankAccountId ? balanceCategory : null,
       referenceNumber,
       tdsDeducted,
       tdsPercentage: tdsDeducted ? Number(tdsPercentage || 0) : 0,
@@ -2309,6 +2313,7 @@ function RecordPaymentDialog({ open, invoice, lifecycle, payment, balanceDue, ta
               <DialogInput label="Payment Date" type="date" value={paymentDate} onChange={setPaymentDate} />
               <DialogSelect label="Payment Mode" value={paymentMode} onChange={setPaymentMode} options={paymentModes} />
               <BankAccountSelect label="Deposit To / Bank Account" value={bankAccountId} onChange={setBankAccountId} currency={paymentCurrency} required={gross > 0 && !['Cash','Other'].includes(paymentMode)} includeInactive={Boolean(payment)} />
+              <DialogSelect label="Balance Type" value={balanceCategory} onChange={setBalanceCategory} options={[{ value: 'COUNTABLE', label: 'Countable' }, { value: 'NON_COUNTABLE', label: 'Non-Countable' }]} />
               <DialogInput label="Reference Number" value={referenceNumber} onChange={setReferenceNumber} placeholder="Transaction, cheque, or gateway reference" />
               <DialogInput label="Bank Charges" type="number" value={bankCharges} onChange={setBankCharges} />
               <DialogInput label="Credit Applied" type="number" value={creditApplied} onChange={setCreditApplied} />
@@ -2648,7 +2653,10 @@ function DialogSelect({ label, value, onChange, options }) {
     <label className="block">
       <span className="text-sm font-bold">{label}</span>
       <select value={value} onChange={(event) => onChange(event.target.value)} className="mt-2 h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold outline-none focus:border-red-300 focus:ring-4 focus:ring-red-100">
-        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+        {options.map((option) => {
+        const optionValue = typeof option === 'string' ? option : option.value;
+        return <option key={optionValue} value={optionValue}>{typeof option === 'string' ? option : option.label}</option>;
+      })}
       </select>
     </label>
   );
