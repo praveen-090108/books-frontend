@@ -39,6 +39,8 @@ export const permissionRegistry = [
     ['DASHBOARD', 'Dashboard', '/lead-management/dashboard', view],
     ['PIPELINE', 'Pipeline', '/lead-management/pipeline', ['VIEW', 'EDIT'], ['CHANGE_STAGE']],
     ['LEADS', 'Leads', '/lead-management/leads', crud, ['ASSIGN', 'CONVERT', 'CHANGE_STAGE', 'EXPORT', 'ADD_NOTE', 'ADD_ACTIVITY']],
+    ['RESOURCE_SUBMISSIONS', 'Resource Submissions', null, crud, ['VIEW_CTC']],
+    ['PROPOSAL_SUBMISSIONS', 'Proposal Submissions', null, crud],
     ['PIPELINES', 'Lead Pipelines', '/lead-management/pipelines', crud, ['CLONE', 'ARCHIVE']],
     ['CONTACTS', 'Contacts', '/lead-management/contacts', crud, ['IMPORT', 'EXPORT', 'EMAIL']],
     ['COMPANIES', 'Companies', '/lead-management/companies', crud, ['IMPORT', 'EXPORT', 'EMAIL']],

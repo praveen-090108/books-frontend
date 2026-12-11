@@ -51,6 +51,7 @@ export function hasPermission(user, permission) {
 
 const registeredRoutes = permissionRegistry
   .flatMap((module) => module.items.map((item) => ({ module, item })))
+  .filter(({ item }) => Boolean(item.route))
   .sort((left, right) => right.item.route.length - left.item.route.length);
 
 const routeAliases = [
@@ -90,6 +91,6 @@ export function canAccessPath(user, pathname = '') {
 
 export function firstAccessiblePath(user) {
   if (user?.platformAdmin) return '/platform/dashboard';
-  const destinations = permissionRegistry.flatMap((module) => module.items.map((item) => item.route));
+  const destinations = permissionRegistry.flatMap((module) => module.items.map((item) => item.route)).filter(Boolean);
   return destinations.find((route) => canAccessPath(user, route)) || '/profile';
 }
