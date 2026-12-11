@@ -17,6 +17,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { recordsApi } from '../../api/recordsApi.js';
+import { httpClient } from '../../api/httpClient.js';
 import { resourceUsersApi } from '../../api/authApi.js';
 import { currencyApi } from '../../api/currencyApi.js';
 import { resourceLifecycleApi } from '../../api/resourceLifecycleApi.js';
@@ -79,6 +80,8 @@ function parseResource(record) {
     employmentRemarks: record.employmentRemarks || '',
     location: record.partyCity || '',
     resourceType: details.resourceType || 'Full Time',
+    contractVendorId: details.contractVendorId || '',
+    contractVendorName: details.contractVendorName || '',
     experience: details.experience || '',
     dateOfBirth: record.dueDate || '',
     joiningDate: record.recordDate || '',
@@ -114,6 +117,8 @@ function resourcePayload(form) {
       skills: form.skills.split(',').map((skill) => skill.trim()).filter(Boolean),
       client: form.client,
       resourceType: form.resourceType,
+      contractVendorId: form.resourceType === 'Contract' && form.contractVendorId ? Number(form.contractVendorId) : null,
+      contractVendorName: form.resourceType === 'Contract' && form.contractVendorId ? form.contractVendorName : '',
       gender: form.gender,
       noticePeriod: form.noticePeriod,
       address: form.address,
@@ -148,7 +153,7 @@ export function ResourcesListPage({ mode = 'list' }) {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
   const [deleteTargetId, setDeleteTargetId] = useState(null);
-  const queryParams = { module: 'resources', type: 'resources', page, size: pageSize, search, department, sort: 'recordNumber,asc' };
+  const queryParams = { module: 'resources', type: 'resources', page, size: pageSize, search, department, sort: 'createdAt,id,desc' };
   const listQuery = useQuery({
     queryKey: ['records', queryParams],
     queryFn: () => recordsApi.list(queryParams),
@@ -322,6 +327,8 @@ export function AddResourcePage() {
     name: '',
     employeeId: nextEmployeeId(),
     resourceType: 'Full Time',
+    contractVendorId: '',
+    contractVendorName: '',
     email: '',
     dateOfBirth: '',
     joiningDate: new Date().toISOString().slice(0, 10),
@@ -366,6 +373,11 @@ export function AddResourcePage() {
     enabled: Boolean(form.department),
   });
   const currenciesQuery = useQuery({ queryKey: ['currency-master'], queryFn: currencyApi.list });
+  const contractVendors = useQuery({
+    queryKey: ['resource-contract-vendors'],
+    queryFn: async () => (await httpClient.get('/resources/contract-vendors')).data,
+    enabled: form.resourceType === 'Contract',
+  });
   const saveMutation = useMutation({
     mutationFn: (payload) => editing
       ? recordsApi.update({ module: 'resources', type: 'resources', id, payload })
@@ -416,6 +428,20 @@ export function AddResourcePage() {
           <Input label="Full Name" required value={form.name} error={errors.name} onChange={(value) => update('name', value)} placeholder="Enter full name" />
           <Input label="Employee ID" required value={form.employeeId} onChange={(value) => update('employeeId', value)} disabled icon={Lock} />
           <RadioGroup label="Resource Type" required value={form.resourceType} options={['Full Time', 'Contract']} onChange={(value) => update('resourceType', value)} />
+          {form.resourceType === 'Contract' && <label className="block text-sm font-bold">
+            Vendor <span className="font-normal text-slate-500">(optional)</span>
+            <select className="mt-2 block h-11 w-full rounded-lg border border-slate-200 bg-white px-3" value={form.contractVendorId} onChange={(event) => {
+              const value = event.target.value;
+              const vendor = contractVendors.data?.find((row) => String(row.id) === value);
+              setForm((current) => ({ ...current, contractVendorId: value, contractVendorName: vendor?.name || (value ? current.contractVendorName : '') }));
+            }}>
+              <option value="">Individual contractor — no vendor</option>
+              {form.contractVendorId && !contractVendors.data?.some((row) => String(row.id) === String(form.contractVendorId)) && <option value={form.contractVendorId}>{form.contractVendorName || 'Previously selected vendor'}</option>}
+              {(contractVendors.data || []).map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
+            </select>
+            {contractVendors.isLoading && <span className="text-xs text-slate-500">Loading vendors…</span>}
+            {contractVendors.isError && <span role="alert" className="text-xs text-red-700">Could not load vendors.</span>}
+          </label>}
           <Input label="Email ID" required value={form.email} error={errors.email} onChange={(value) => update('email', value)} placeholder="Enter email address" />
           <Input label="Date of Birth" type="date" value={form.dateOfBirth} onChange={(value) => update('dateOfBirth', value)} icon={CalendarDays} />
           <Input label="Date of Joining" required type="date" value={form.joiningDate} onChange={(value) => update('joiningDate', value)} icon={CalendarDays} />
@@ -493,6 +519,7 @@ export function ResourceDetailsPage() {
     ['Employee ID', resource.employeeId], ['Email', resource.email], ['Phone', resource.phone],
     ['Department', departmentLabel(resource.department)], ['Designation', resource.designation || '-'],
     ['Reporting Manager', resource.manager || 'Not Assigned'], ['Resource Type', resource.resourceType],
+    ...(resource.resourceType === 'Contract' ? [['Contract Vendor', resource.contractVendorId ? resource.contractVendorName || 'Vendor linked' : 'Individual contractor']] : []),
     ['Date of Birth', resource.dateOfBirth], ['Date of Joining', resource.joiningDate], ['Gender', resource.gender],
     ['Notice Period', resource.noticePeriod ? `${resource.noticePeriod} days` : '-'], ['Status', resource.status], ['Location', resource.location || '-'],
   ];

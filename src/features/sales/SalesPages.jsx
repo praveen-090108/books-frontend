@@ -50,6 +50,7 @@ import { currencyApi } from '../../api/currencyApi.js';
 import { projectInvoicesApi } from '../../api/projectInvoicesApi.js';
 import { paymentReceivedApi } from '../../api/paymentReceivedApi.js';
 import { useAuthStore } from '../../store/authStore.js';
+import { hasPermission } from '../../utils/accessControl.js';
 import { ConfirmDialog } from '../../components/ConfirmDialog.jsx';
 import { BankAccountSelect } from '../../components/BankAccountSelect.jsx';
 import { currentFinancialYearRange, OverviewDateFilter } from '../../components/OverviewDateFilter.jsx';
@@ -542,7 +543,7 @@ export function SalesListPage({ type }) {
   const [pageSize, setPageSize] = useState(10);
   const dateRange = useMemo(() => dateRangeFromPreset(datePreset), [datePreset]);
   const dueDateRange = useMemo(() => dateRangeFromPreset(dueDatePreset), [dueDatePreset]);
-  const queryParams = { module: 'sales', type, page, size: pageSize, search, status, category, partyName: customerFilter, dateFrom: dateRange.dateFrom, dateTo: dateRange.dateTo, dueDateFrom: dueDateRange.dateFrom, dueDateTo: dueDateRange.dateTo, paymentState, overdue: overdueOnly || '', sort: 'recordDate,desc' };
+  const queryParams = { module: 'sales', type, page, size: pageSize, search, status, category, partyName: customerFilter, dateFrom: dateRange.dateFrom, dateTo: dateRange.dateTo, dueDateFrom: dueDateRange.dateFrom, dueDateTo: dueDateRange.dateTo, paymentState, overdue: overdueOnly || '', sort: type === 'invoices' ? 'createdAt,id,desc' : 'recordDate,desc' };
   const listQuery = useQuery({
     queryKey: ['records', queryParams],
     queryFn: () => recordsApi.list(queryParams),
@@ -766,17 +767,71 @@ function Customer360Card({ label, value, meta, icon: Icon = BarChart3, onClick }
 function Customer360Empty({ children }) { return <div className="grid min-h-36 place-items-center rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm font-bold text-slate-500">{children}</div>; }
 function Customer360Table({ columns, children, empty }) { return <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="min-w-[920px] w-full text-left text-sm"><thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500"><tr>{columns.map((column)=><th key={column} className="px-4 py-3 font-black">{column}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{children}</tbody></table>{empty&&<Customer360Empty>{empty}</Customer360Empty>}</div>; }
 
+const customerContactFields = [
+  ['name', 'Name', 'text'], ['email', 'Email ID', 'email'], ['mobile', 'Mobile', 'tel'],
+  ['designation', 'Designation', 'text'], ['department', 'Department', 'text'], ['city', 'City', 'text'],
+];
+const customerContacts = (record) => {
+  const contacts = customer360Notes(record).contactPeople;
+  return Array.isArray(contacts) ? contacts : [];
+};
+
+function CustomerContactPeople({ customer, canEdit }) {
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState(null);
+  const [error, setError] = useState('');
+  const recordKey = { module: 'sales', type: 'customers', id: customer.id };
+  const save = useMutation({
+    mutationFn: async (contact) => {
+      const latest = await recordsApi.get(recordKey);
+      const notes = customer360Notes(latest);
+      return recordsApi.update({ ...recordKey, payload: {
+        ...latest,
+        notes: JSON.stringify({ ...notes, contactPeople: [...customerContacts(latest), contact] }),
+      } });
+    },
+    onSuccess: () => {
+      setDraft(null);
+      return queryClient.invalidateQueries({ queryKey: ['records', 'sales', 'customers'] });
+    },
+    onError: (exception) => setError(exception.response?.data?.message || 'Could not save the contact. Please try again.'),
+  });
+  return <FormCard title="Contact People">
+    {customerContacts(customer).length ? <div className="grid gap-3 sm:grid-cols-2">
+      {customerContacts(customer).map((contact, index) => <article key={index} className="rounded-lg border border-slate-200 p-4">
+        <h3 className="font-black">{contact.name}</h3>
+        <dl className="mt-2 space-y-1 text-sm">{customerContactFields.slice(1).map(([key, label]) => <div key={key} className="break-words"><dt className="inline font-bold">{label}: </dt><dd className="inline">{contact[key] || '—'}</dd></div>)}</dl>
+      </article>)}
+    </div> : <p className="text-sm text-slate-500">No additional contacts yet.</p>}
+    {canEdit && !draft && <button type="button" className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white" onClick={() => { setError(''); setDraft({}); }}>Add Contact</button>}
+    {canEdit && draft && <form className="mt-4 space-y-3" onSubmit={(event) => {
+      event.preventDefault();
+      const contact = Object.fromEntries(customerContactFields.map(([key]) => [key, (draft[key] || '').trim()]));
+      if (!contact.name) return setError('Enter a contact name.');
+      setError('');
+      save.mutate(contact);
+    }}>
+      <div className="grid gap-3 sm:grid-cols-2">{customerContactFields.map(([key, label, type]) => <label key={key} className="text-sm font-bold">{label}{key === 'name' && ' *'}
+        <input className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" type={type} required={key === 'name'} maxLength={key === 'email' ? 254 : key === 'mobile' ? 40 : 150} value={draft[key] || ''} onChange={(event) => setDraft({ ...draft, [key]: event.target.value })} />
+      </label>)}</div>
+      {error && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
+      <div className="flex gap-2"><button type="submit" disabled={save.isPending} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{save.isPending ? 'Saving…' : 'Save Contact'}</button><button type="button" disabled={save.isPending} className="rounded-lg border px-4 py-2 text-sm font-bold" onClick={() => setDraft(null)}>Cancel</button></div>
+    </form>}
+  </FormCard>;
+}
+
 export function SalesCustomerViewPage(){
   const {id}=useParams();
   const location=useLocation();
   const queryClient=useQueryClient();
   const [tab,setTab]=useState('overview');
+  const canEditContacts = useAuthStore((state) => hasPermission(state.user, 'SALES_CUSTOMERS_EDIT'));
   const query=useQuery({queryKey:['records','sales','customers',id],queryFn:()=>recordsApi.get({module:'sales',type:'customers',id}),enabled:Boolean(id)});
   const customer=query.data;
   const customerName=customer?.partyName||'';
   const staffingQuery=useQuery({queryKey:['customer-360',id,'staffing'],queryFn:()=>recordsApi.list({module:'projects',type:'staffing',page:0,size:500,partyName:customerName,sort:'recordDate,desc'}),enabled:Boolean(customerName)});
   const fixedQuery=useQuery({queryKey:['customer-360',id,'fixed-cost'],queryFn:()=>recordsApi.list({module:'projects',type:'fixedCost',page:0,size:500,sort:'recordDate,desc'}),enabled:Boolean(customerName)});
-  const invoicesQuery=useQuery({queryKey:['customer-360',id,'invoices'],queryFn:()=>recordsApi.list({module:'sales',type:'invoices',page:0,size:500,partyName:customerName,sort:'recordDate,desc'}),enabled:Boolean(customerName)});
+  const invoicesQuery=useQuery({queryKey:['customer-360',id,'invoices'],queryFn:()=>recordsApi.list({module:'sales',type:'invoices',page:0,size:500,partyName:customerName,sort:'createdAt,id,desc'}),enabled:Boolean(customerName)});
   const creditNotesQuery=useQuery({queryKey:['customer-360',id,'credit-notes'],queryFn:()=>recordsApi.list({module:'sales',type:'creditNotes',page:0,size:500,partyName:customerName,sort:'recordDate,desc'}),enabled:Boolean(customerName)});
   const paymentsQuery=useQuery({queryKey:['customer-360',id,'payments'],queryFn:()=>paymentReceivedApi.list({page:0,size:100,customerId:Number(id),sortBy:'paymentDate',sortDirection:'desc'}),enabled:Boolean(id)});
   const resourcesQuery=useQuery({queryKey:['customer-360',id,'resources'],queryFn:()=>recordsApi.list({module:'resources',type:'resources',page:0,size:500,sort:'partyName,asc'}),enabled:Boolean(customerName)});
@@ -829,6 +884,7 @@ export function SalesCustomerViewPage(){
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8"><Customer360Card label="Total Projects" value={staffing.length+fixed.length} meta={`${staffing.length} Staffing · ${fixed.length} Fixed`} icon={FileCheck2} onClick={()=>setTab('staffing')}/><Customer360Card label="Active Projects" value={activeProjects} meta="Across project types" icon={CheckSquare} onClick={()=>setTab('overview')}/><Customer360Card label="Active Resources" value={activeNames.size} meta="Distinct resources" icon={UsersRound} onClick={()=>setTab('resources')}/><Customer360Card label="Closed / Released" value={closedStaffing.length} meta="Historical allocations" icon={RotateCcw} onClick={()=>setTab('resources')}/><Customer360Card label="Monthly Staffing" value={monthlyBilling} meta="Active billable allocations" icon={CalendarDays} onClick={()=>setTab('staffing')}/><Customer360Card label="Total Invoiced" value={customer360Totals(eligibleInvoices)} meta={`${eligibleInvoices.length} eligible invoices`} icon={ReceiptText} onClick={()=>setTab('invoices')}/><Customer360Card label="Payments Received" value={paymentsText} meta={`${payments.filter((item)=>!item.reversed).length} payments`} icon={HandCoins} onClick={()=>setTab('invoices')}/><Customer360Card label="Outstanding" value={customer360Totals(outstanding,(record)=>record.balanceAmount)} meta={`${overdue.length} overdue`} icon={WalletCards} onClick={()=>setTab('financial')}/></div>
     <nav className="flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">{tabs.map(([value,label])=><button key={value} type="button" onClick={()=>setTab(value)} className={`whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-black transition ${tab===value?'bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow':'text-slate-600 hover:bg-slate-50'}`}>{label}</button>)}</nav>
     {loading&&<div className="rounded-xl border border-slate-200 bg-white p-5 text-sm font-bold">Loading connected customer records…</div>}
+    {tab==='overview'&&<CustomerContactPeople key={id} customer={customer} canEdit={canEditContacts} />}
     {tab==='overview'&&<div className="grid gap-5 xl:grid-cols-2"><FormCard title="Customer Information">{details([['Customer Name',customer.partyName],['Customer Code',customer.recordNumber],['Customer Type',notes.customerType],['Status',customer.status],['GST Number',notes.gstin],['PAN / VAT',notes.pan],['Billing Address',[notes.billingAddress,customer.partyCity,notes.state,notes.pinCode,notes.country].filter(Boolean).join(', ')],['Shipping Address',[notes.shippingAddress,notes.shippingCity,notes.shippingState,notes.shippingPinCode,notes.shippingCountry].filter(Boolean).join(', ')],['Currency',notes.currency||customer.paymentMode],['Primary Contact',notes.displayName],['Email',customer.partyEmail],['Phone',customer.partyPhone],['Website',notes.website],['Payment Terms',customer.paymentMode]])}</FormCard><FormCard title="Project & Resource Summary">{details([['Total Staffing Projects',staffing.length],['Active Staffing Projects',activeStaffing.length],['Closed Staffing Allocations',closedStaffing.length],['Total Fixed Cost Projects',fixed.length],['Active Fixed Cost Projects',fixed.filter((record)=>customer360Active(record.status)).length],['Completed Fixed Cost Projects',fixed.filter((record)=>customer360Key(record.status)==='completed').length],['Distinct Resources Ever Assigned',allResourceNames.size],['Currently Active Resources',activeNames.size]])}</FormCard><FormCard title="Financial Summary">{details([['Current Monthly Staffing Billing',monthlyBilling],['Total Invoiced',customer360Totals(eligibleInvoices)],['Payments Received',paymentsText],['Outstanding Amount',customer360Totals(outstanding,(record)=>record.balanceAmount)],['Overdue Amount',customer360Totals(overdue,(record)=>record.balanceAmount)],['Credit Notes',customer360Totals(creditNotes)]])}</FormCard><FormCard title="Recent Activity"><div className="space-y-4">{[...staffing.map((record)=>({label:`Staffing allocation ${record.recordNumber}`,date:record.updatedAt||record.createdAt,status:record.status})),...fixed.map((record)=>({label:`Fixed cost project ${record.partyName}`,date:record.updatedAt||record.createdAt,status:record.status})),...invoices.map((record)=>({label:`Invoice ${record.recordNumber}`,date:record.updatedAt||record.createdAt,status:record.status})),...payments.map((payment)=>({label:`Payment ${payment.paymentNumber}`,date:payment.createdAt,status:payment.status}))].sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,8).map((item,index)=><div key={`${item.label}-${index}`} className="flex gap-3"><span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-blue-500"/><div><p className="text-sm font-black">{item.label}</p><p className="text-xs font-semibold text-slate-500">{item.date?new Date(item.date).toLocaleString('en-IN'):'Date unavailable'} · {item.status}</p></div></div>)}{!staffing.length&&!fixed.length&&!invoices.length&&!payments.length&&<Customer360Empty>No customer activity is available.</Customer360Empty>}</div></FormCard></div>}
     {tab==='staffing'&&<div className="space-y-4"><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Customer360Card label="Staffing Projects" value={staffing.length} meta="Current and historical"/><Customer360Card label="Active Resources" value={new Set(activeStaffing.map((row)=>customer360Key(row.working))).size} meta="Distinct working resources"/><Customer360Card label="Closed / Released" value={closedStaffing.length} meta="Historical allocations"/><Customer360Card label="Current Monthly Billing" value={monthlyBilling} meta="Active allocations only"/></div><Customer360Table columns={['Project','Selected Resource','Working Resource','Technology','Rate','Monthly Billing','SOW Start','SOW End','Close Date','Status','Action']} empty={!staffingRows.length?'No Staffing Projects are associated with this customer.':''}>{staffingRows.map(({record,values,selected,working})=><tr key={record.id}><td className="px-4 py-3"><Link to={`/project/staffing/${record.id}`} className="font-black text-blue-700 hover:underline">{record.recordNumber}</Link></td><td className="px-4 py-3 font-bold">{selected}</td><td className="px-4 py-3 font-bold">{working}</td><td className="px-4 py-3">{record.referenceNumber||record.category||'—'}</td><td className="px-4 py-3">{customer360Money(values.rate,record.paymentMode)}</td><td className="px-4 py-3 font-black">{customer360Money(customer360Key(record.status)==='active'?record.amount:0,record.paymentMode)}</td><td className="px-4 py-3">{formatDate(record.recordDate)}</td><td className="px-4 py-3">{formatDate(record.dueDate)}</td><td className="px-4 py-3">{formatDate(record.closedDate)}</td><td className="px-4 py-3"><Customer360Badge tone={customer360Key(record.status)==='active'?'green':'red'}>{record.status}</Customer360Badge></td><td className="px-4 py-3"><Link to={`/project/staffing/${record.id}`} className="font-black text-blue-700">View</Link></td></tr>)}</Customer360Table></div>}
     {tab==='fixed'&&<div className="space-y-4"><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Customer360Card label="Fixed Cost Projects" value={fixed.length} meta="All associated projects"/><Customer360Card label="Active Projects" value={fixed.filter((record)=>customer360Active(record.status)).length} meta="Currently in progress"/><Customer360Card label="Completed" value={fixed.filter((record)=>customer360Key(record.status)==='completed').length} meta="Completed projects"/><Customer360Card label="Contract Value" value={customer360Totals(fixed)} meta="Currency-wise total"/></div><Customer360Table columns={['Project','Code','Project Manager','Start','Expected End','Contract Value','Currency','Status','Completion','Outstanding','Action']} empty={!fixed.length?'No Fixed Cost Projects are associated with this customer.':''}>{fixed.map((record)=>{const values=customer360Notes(record),amount=Number(record.amount||0),remaining=Number(record.balanceAmount||0),completion=amount?Math.round((amount-remaining)/amount*100):0;return <tr key={record.id}><td className="px-4 py-3 font-black">{record.partyName}</td><td className="px-4 py-3">{record.recordNumber}</td><td className="px-4 py-3">{record.ownerName||'—'}</td><td className="px-4 py-3">{formatDate(record.recordDate)}</td><td className="px-4 py-3">{formatDate(record.dueDate)}</td><td className="px-4 py-3 font-black">{customer360Money(amount,record.paymentMode)}</td><td className="px-4 py-3">{customer360Currency(record)}</td><td className="px-4 py-3"><Customer360Badge tone={customer360Active(record.status)?'green':'slate'}>{record.status}</Customer360Badge></td><td className="px-4 py-3">{values.milestoneCompleted&&values.milestoneTotal?`${Math.round(Number(values.milestoneCompleted)/Number(values.milestoneTotal)*100)}%`:`${completion}%`}</td><td className="px-4 py-3">{customer360Money(remaining,record.paymentMode)}</td><td className="px-4 py-3"><Link to={`/project/fixed-cost/${record.id}`} className="font-black text-blue-700">View</Link></td></tr>})}</Customer360Table></div>}
@@ -862,7 +918,7 @@ function SalesDocumentViewPage({ documentType = 'invoices' }) {
   });
   const documentsQuery = useQuery({
     queryKey: ['records', 'sales', documentType, 'viewer-list'],
-    queryFn: () => recordsApi.list({ module: 'sales', type: documentType, page: 0, size: 10, sort: 'recordDate,desc' }),
+    queryFn: () => recordsApi.list({ module: 'sales', type: documentType, page: 0, size: 10, sort: documentType === 'invoices' ? 'createdAt,id,desc' : 'recordDate,desc' }),
   });
   const organizationQuery = useQuery({
     queryKey: ['records', 'settings', 'organization', `${documentType}-view`],
@@ -3910,6 +3966,7 @@ function customerFormFromRecord(record) {
     gstin: notes.gstin || '',
     gstCategory: GST_CATEGORIES.includes(notes.gstCategory) ? notes.gstCategory : (GST_CATEGORY_BY_TREATMENT[notes.gstTreatment] || defaultCustomerForm.gstCategory),
     attachments: Array.isArray(notes.attachments) ? notes.attachments : [],
+    contactPeople: Array.isArray(notes.contactPeople) ? notes.contactPeople : [],
     legacyAmount: Number(record.amount||0),
     welcomeEmail: notes.welcomeEmail ?? defaultCustomerForm.welcomeEmail,
     portalAccess: notes.portalAccess ?? defaultCustomerForm.portalAccess,
@@ -3959,6 +4016,7 @@ function customerPayloadFromForm(form, draft = false) {
       gstin: form.gstin,
       gstCategory: form.gstCategory,
       attachments: form.attachments || [],
+      contactPeople: form.contactPeople || [],
       welcomeEmail: form.welcomeEmail,
       portalAccess: form.portalAccess,
     }),
