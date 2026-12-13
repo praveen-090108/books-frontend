@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, MoreVertical } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { httpClient } from '../../api/httpClient.js';
 import { useAuthStore } from '../../store/authStore.js';
@@ -14,6 +15,8 @@ const message=(e)=>e.response?.data?.message || 'The request could not be comple
 const showDate=(s)=>s ? String(s).slice(0,10).split('-').reverse().join('-') : '—';
 const filtersInitial={search:'',profileType:'',vendorId:'',from:'',to:''};
 const root=(id)=>`/leads/${id}`;
+const resourceStatusLabels={PROFILE_SUBMITTED:'Profile Submitted',INTERVIEW:'Interview',SELECTED:'Selected',REJECTED:'Rejected'};
+const proposalStatusLabels={SUBMITTED:'Submitted',WON:'Won',REJECTED:'Rejected'};
 
 function VendorPicker({ vendors, value, onChange, loading, failed }) {
   const id=useId(), input=useRef(null);
@@ -70,10 +73,15 @@ export function useLeadSubmissions(lead) {
 export function LeadSubmissions({ lead, context, onChanged }) {
   const { kind, can, summary }=context;
   const resource=kind==='resources';
+  const defaultStatus=resource?'PROFILE_SUBMITTED':'SUBMITTED';
+  const statusLabels=resource?resourceStatusLabels:proposalStatusLabels;
+  const currentStatus=row=>(resource?row.resource_status:row.proposal_status)||defaultStatus;
+  const statusLabel=status=>statusLabels[status]||statusLabels[defaultStatus];
   const url=`${root(lead.id)}/${kind}`;
   const client=useQueryClient();
   const [filters,setFilters]=useState(filtersInitial), [page,setPage]=useState(0);
   const [form,setForm]=useState(null), [file,setFile]=useState(null), [view,setView]=useState(null), [remove,setRemove]=useState(null);
+  const [menu,setMenu]=useState(null), [statusForm,setStatusForm]=useState(null), [statusError,setStatusError]=useState('');
   const [error,setError]=useState(''), [notice,setNotice]=useState(''), [busy,setBusy]=useState(false), [progress,setProgress]=useState(null);
   const listing=useQuery({queryKey:['lead-submissions',lead.id,kind,page,filters],queryFn:async()=>(await httpClient.get(url,{params:{...filters,page,size:15}})).data});
   const options=useQuery({queryKey:['lead-submission-options',lead.id],enabled:resource,queryFn:async()=>(await httpClient.get(`${url}/options`)).data});
@@ -102,7 +110,6 @@ export function LeadSubmissions({ lead, context, onChanged }) {
   };
   const save=async(event)=>{
     event.preventDefault();setError('');
-    if(!form.id&&!file){setError('Attach a file before saving.');return;}
     if(resource&&form.profileType==='VENDOR'&&!form.vendorId){setError('Select a vendor before saving.');return;}
     const payload={...form,vendorId:form.profileType==='VENDOR'?(Number(form.vendorId)||null):null,currentCtc:form.currentCtc===''?null:Number(form.currentCtc),expectedCtc:form.expectedCtc===''?null:Number(form.expectedCtc)};
     delete payload.id;delete payload.original;
@@ -134,16 +141,33 @@ export function LeadSubmissions({ lead, context, onChanged }) {
     }catch(e){tab?.close();setError(message(e));}
   };
   const change=(key,value)=>setForm((previous)=>({...previous,[key]:value,...(key==='profileType'&&value==='MARKET'?{vendorId:''}:{})}));
+  const openView=async(row)=>{
+    setError('');
+    try{setView((await httpClient.get(`${url}/${row.id}`)).data);}
+    catch(e){setError(message(e));}
+  };
+  const saveStatus=async(event)=>{
+    event.preventDefault();
+    if(!statusForm.remarks.trim()){setStatusError('Enter a remark before saving.');return;}
+    setBusy(true);setStatusError('');
+    try{
+      await httpClient.patch(`${url}/${statusForm.row.id}/status`,{status:statusForm.status,remarks:statusForm.remarks.trim()});
+      setStatusForm(null);setNotice(resource?'Resource status updated.':'Proposal status or remark saved.');await refresh();
+    }catch(e){setStatusError(message(e));}finally{setBusy(false);}
+  };
   const filter=(key,value)=>{setPage(0);setFilters((previous)=>({...previous,[key]:value}));};
   const control=(key,label,type='text',required=false,extra={})=><label className="block text-xs font-bold">{label}<input {...extra} className={field} type={type} required={required} value={form[key]} onChange={(e)=>change(key,e.target.value)}/></label>;
   const submitLabel=resource?'Submit Resource':'Submit Proposal';
-  const columns=resource?['#','Candidate','Email ID','Mobile','Location',...(can('VIEW_CTC')?['Current CTC','Expected CTC']:[]),'Profile Type','Vendor','Submission Date','Resume','Submitted By','Actions']:['#','Version','Title','Submission Date','Person Name','Email ID','Attachment','Remarks','Submitted By','Actions'];
-  const name=(row)=><button type="button" className="font-bold text-blue-700 hover:underline" onClick={()=>setView(row)}>{row.person_name}</button>;
+  const columns=resource?['#','Candidate','Status','Email ID','Mobile','Location',...(can('VIEW_CTC')?['Current CTC','Expected CTC']:[]),'Profile Type','Vendor','Submission Date','Resume','Submitted By','Actions']:['#','Version','Title','Status','Submission Date','Person Name','Email ID','Attachment','Remarks','Submitted By','Actions'];
+  const name=(row)=><button type="button" className="font-bold text-blue-700 hover:underline" onClick={()=>openView(row)}>{row.person_name}</button>;
   const attachment=(row)=>row.file_name?<div className="space-y-1"><span className="break-all">{row.file_name}</span><div className="flex gap-2">
     {/\.pdf$/i.test(row.file_name)&&<button type="button" className={action} onClick={()=>download(row,true)}>Preview</button>}
     <button type="button" className={action} onClick={()=>download(row,false)}>Download</button>
   </div></div>:'—';
-  const rowActions=(row)=><div className="flex gap-1"><button type="button" className={action} onClick={()=>setView(row)}>View</button>{can('EDIT')&&<button type="button" className={action} onClick={()=>showForm(row)}>Edit</button>}{can('DELETE')&&<button type="button" className={action} onClick={()=>setRemove(row)}>Delete</button>}</div>;
+  const rowActions=(row)=><button type="button" className={`${action} bg-white text-slate-700`} aria-label={`Actions for ${row.person_name}`} aria-haspopup="menu" aria-expanded={menu?.row.id===row.id} onClick={event=>{
+    const rect=event.currentTarget.getBoundingClientRect();
+    setMenu({row,top:Math.max(8,Math.min(rect.bottom+4,window.innerHeight-176)),left:Math.max(8,rect.right-160)});
+  }}><MoreVertical className="h-4 w-4"/></button>;
   const vendorLabel=(row)=>row.vendor_name||vendorName(row.vendor_id)||'—';
   return <section className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-4">
     <header className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-black">{context.label} ({summary.data?.total??0})</h2>{can('CREATE')&&<button className={primary} onClick={()=>showForm(null)}>+ {submitLabel}</button>}</header>
@@ -157,9 +181,9 @@ export function LeadSubmissions({ lead, context, onChanged }) {
       <button className={action} onClick={()=>{setFilters(filtersInitial);setPage(0);}}>Reset Filters</button>
     </div>
     {listing.isPending?<p>Loading submissions…</p>:listing.isError?<p role="alert">{message(listing.error)}</p>:!rows.length?<p className="rounded-lg bg-slate-50 p-6 text-center text-sm text-slate-500">{Object.values(filters).some(Boolean)?'No submissions match these filters.':resource?'No resources have been submitted against this lead yet.':'No proposals have been submitted against this lead yet.'}</p>:
-    <div className="overflow-x-auto rounded-lg border"><table className="w-full text-left text-xs"><thead className="bg-slate-50"><tr>{columns.map(c=><th className="whitespace-nowrap px-3 py-3" key={c}>{c}</th>)}</tr></thead><tbody>{rows.map((row,index)=>{
-      const values=resource?[name(row),row.email,row.mobile,row.location,...(can('VIEW_CTC')?[money(row.current_ctc,row.currency_code),money(row.expected_ctc,row.currency_code)]:[]),<span className="rounded bg-blue-50 px-2 py-1 font-bold text-blue-700">{row.profile_type==='VENDOR'?'Vendor':'Market'}</span>,vendorLabel(row),showDate(row.submission_date),attachment(row),row.created_by,rowActions(row)]:[<span className="whitespace-nowrap">Version {row.version_number}{Number(latestVersion)===row.version_number&&<strong className="ml-1 rounded bg-emerald-50 px-1 text-emerald-700">Latest</strong>}</span>,row.title||'—',showDate(row.submission_date),name(row),row.email,attachment(row),row.remarks||'—',row.created_by,rowActions(row)];
-      return <tr key={row.id} className="border-t align-top"><td className="px-3 py-3">{page*15+index+1}</td>{values.map((value,i)=><td className="px-3 py-3" key={i}>{value}</td>)}</tr>;
+    <div className="overflow-x-auto rounded-lg border"><table className="w-full text-left text-xs"><thead className="bg-slate-50"><tr>{columns.map(c=><th className={`whitespace-nowrap px-3 py-3 ${c==='Actions'?'sticky right-0 border-l bg-slate-50':''}`} key={c}>{c}</th>)}</tr></thead><tbody>{rows.map((row,index)=>{
+      const values=resource?[name(row),<span className="whitespace-nowrap rounded bg-blue-50 px-2 py-1 font-bold text-blue-700">{statusLabel(row.resource_status)}</span>,row.email,row.mobile,row.location,...(can('VIEW_CTC')?[money(row.current_ctc,row.currency_code),money(row.expected_ctc,row.currency_code)]:[]),<span className="rounded bg-blue-50 px-2 py-1 font-bold text-blue-700">{row.profile_type==='VENDOR'?'Vendor':'Market'}</span>,vendorLabel(row),showDate(row.submission_date),attachment(row),row.created_by,rowActions(row)]:[<span className="whitespace-nowrap">Version {row.version_number}{Number(latestVersion)===row.version_number&&<strong className="ml-1 rounded bg-emerald-50 px-1 text-emerald-700">Latest</strong>}</span>,row.title||'—',<span className="whitespace-nowrap rounded bg-blue-50 px-2 py-1 font-bold text-blue-700">{statusLabel(currentStatus(row))}</span>,showDate(row.submission_date),name(row),row.email,attachment(row),row.remarks||'—',row.created_by,rowActions(row)];
+      return <tr key={row.id} className="border-t align-top"><td className="px-3 py-3">{page*15+index+1}</td>{values.map((value,i)=><td className={`px-3 py-3 ${i===values.length-1?'sticky right-0 border-l bg-white':''}`} key={i}>{value}</td>)}</tr>;
     })}</tbody></table></div>}
     <div className="flex items-center justify-end gap-2 text-xs"><button className={action} disabled={!page} onClick={()=>setPage(page-1)}>Previous</button><span>Page {page+1}</span><button className={action} disabled={(page+1)*15>=(listing.data?.totalElements||0)} onClick={()=>setPage(page+1)}>Next</button></div>
     {form&&<div className="fixed inset-0 z-[80] grid place-items-center bg-slate-950/50 p-4"><form role="dialog" aria-modal="true" aria-label={submitLabel} onSubmit={save} className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-auto rounded-xl bg-white p-5">
@@ -175,14 +199,31 @@ export function LeadSubmissions({ lead, context, onChanged }) {
       </div>
       {options.isError&&<p role="alert" className="text-sm text-red-700">Vendor and currency options could not load.</p>}
       <label className="block text-xs font-bold">Remarks<textarea maxLength={4000} className={field} value={form.remarks} onChange={e=>change('remarks',e.target.value)}/></label>
-      <div onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();selectFile(e.dataTransfer.files[0]);}} className="rounded-lg border border-dashed p-3 text-sm"><label>{resource?'Resume':'Proposal attachment'} — drop or browse ({resource?10:25} MB max)<input type="file" className="mt-2 block w-full" accept={resource?'.pdf,.doc,.docx':'.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx'} onChange={e=>{selectFile(e.target.files[0]);e.target.value='';}}/></label>
-      {file?<p className="mt-2">{file.name} ({Math.ceil(file.size/1024)} KB) <button type="button" className={action} onClick={()=>setFile(null)}>Remove replacement</button></p>:form.id?<p className="mt-2">{form.original||'Existing attachment will be retained.'}</p>:null}
+      <div onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();selectFile(e.dataTransfer.files[0]);}} className="rounded-lg border border-dashed p-3 text-sm"><label>{resource?'Resume (optional)':'Proposal attachment (optional)'} — drop or browse ({resource?10:25} MB max)<input type="file" className="mt-2 block w-full" accept={resource?'.pdf,.doc,.docx':'.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx'} onChange={e=>{selectFile(e.target.files[0]);e.target.value='';}}/></label>
+      {file?<p className="mt-2">{file.name} ({Math.ceil(file.size/1024)} KB) <button type="button" className={action} onClick={()=>setFile(null)}>Remove replacement</button></p>:form.id?<p className="mt-2">{form.original||'No attachment on file.'}</p>:null}
       {progress!=null&&<progress aria-label="Upload progress" className="mt-2 w-full" max="100" value={progress}/>}</div>
       {error&&<p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
       <div className="flex justify-end gap-2"><button type="button" className={action} disabled={busy} onClick={()=>{setForm(null);setError('');}}>Cancel</button><button className={primary} disabled={busy}>{busy?'Saving…':'Save'}</button></div>
     </form></div>}
     {view&&<div className="fixed inset-0 z-[80] grid place-items-center bg-slate-950/50 p-4"><section role="dialog" aria-modal="true" aria-label="Submission details" className="max-h-[90vh] w-full max-w-xl overflow-auto space-y-3 rounded-xl bg-white p-5"><h2 className="text-lg font-black">{resource?view.person_name:`Proposal version ${view.version_number}`}</h2>
-    <dl className="grid gap-2 text-sm sm:grid-cols-2">{Object.entries({'Name':view.person_name,'Email':view.email,'Submission Date':showDate(view.submission_date),...(resource?{'Mobile':view.mobile,'Location':view.location,'Profile Type':view.profile_type,'Vendor':vendorLabel(view),...(can('VIEW_CTC')?{'Current CTC':money(view.current_ctc,view.currency_code),'Expected CTC':money(view.expected_ctc,view.currency_code)}:{})}:{'Title':view.title}),'Remarks':view.remarks,'Submitted By':view.created_by}).map(([label,value])=><div className="break-words" key={label}><dt className="font-bold">{label}</dt><dd>{value||'—'}</dd></div>)}</dl>{attachment(view)}<button className={action} onClick={()=>setView(null)}>Close</button></section></div>}
+    <dl className="grid gap-2 text-sm sm:grid-cols-2">{Object.entries({'Name':view.person_name,'Email':view.email,'Submission Date':showDate(view.submission_date),...(resource?{'Mobile':view.mobile,'Location':view.location,'Profile Type':view.profile_type,'Vendor':vendorLabel(view),...(can('VIEW_CTC')?{'Current CTC':money(view.current_ctc,view.currency_code),'Expected CTC':money(view.expected_ctc,view.currency_code)}:{})}:{'Title':view.title}),'Remarks':view.remarks,'Submitted By':view.created_by}).map(([label,value])=><div className="break-words" key={label}><dt className="font-bold">{label}</dt><dd>{value||'—'}</dd></div>)}</dl>{attachment(view)}{<div className="space-y-2 border-t pt-3"><h3 className="font-bold">Status history · {statusLabel(currentStatus(view))}</h3>{(view.statusHistory||[]).map(entry=><div key={entry.id} className="rounded border p-2 text-sm"><b>{entry.previous_status===entry.status?statusLabel(entry.status):`${statusLabel(entry.previous_status)} → ${statusLabel(entry.status)}`}</b><p className="text-xs text-slate-600">{showDate(entry.changed_at)} · {entry.changed_by}</p><p className="whitespace-pre-wrap break-words">{entry.remarks}</p></div>)}<p className="text-sm text-slate-600">{statusLabel(defaultStatus)} · {showDate(view.created_at||view.submission_date)}</p></div>}<button className={action} onClick={()=>setView(null)}>Close</button></section></div>}
+    {menu&&createPortal(<div className="fixed inset-0 z-[90]" onClick={()=>setMenu(null)} onKeyDown={e=>{if(e.key==='Escape')setMenu(null);}}>
+      <div className="fixed w-40 rounded-lg border bg-white p-1 text-sm shadow-xl" style={{left:menu.left,top:menu.top}} role="menu">
+        {[
+          ['View',()=>openView(menu.row),true],
+          ['Edit',()=>showForm(menu.row),can('EDIT')],
+          [resource?'Change Status':'Status / Add Remark',()=>{setStatusError('');setStatusForm({row:menu.row,status:resource?'':currentStatus(menu.row),remarks:''});},can('EDIT')],
+          ['Delete',()=>setRemove(menu.row),can('DELETE')],
+        ].filter(([, ,allowed])=>allowed).map(([label,run],i)=><button key={label} autoFocus={i===0} role="menuitem" type="button" className={`block w-full rounded px-3 py-2 text-left hover:bg-slate-100 ${label==='Delete'?'text-red-700':''}`} onClick={()=>{setMenu(null);run();}}>{label}</button>)}
+      </div></div>,document.body)}
+    {statusForm&&<div className="fixed inset-0 z-[80] grid place-items-center bg-slate-950/50 p-4"><form role="dialog" aria-modal="true" aria-label={resource?"Change resource status":"Update proposal status or add a remark"} onSubmit={saveStatus} className="w-full max-w-md space-y-4 rounded-xl bg-white p-5">
+      <h2 className="text-lg font-black">{resource?'Change Status':'Status / Add Remark'}</h2>
+      <p className="text-sm">{statusForm.row.person_name} · {statusLabel(currentStatus(statusForm.row))}</p>
+      <label className="block text-xs font-bold">New Status<select required className={field} value={statusForm.status} onChange={event=>setStatusForm({...statusForm,status:event.target.value})}><option value="">Select status</option>{Object.entries(statusLabels).filter(([key])=>!resource||key!==currentStatus(statusForm.row)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+      <label className="block text-xs font-bold">Remarks<textarea required maxLength={4000} className={field} value={statusForm.remarks} onChange={event=>setStatusForm({...statusForm,remarks:event.target.value})}/></label>
+      {statusError&&<p role="alert" className="text-sm text-red-700">{statusError}</p>}
+      <div className="flex justify-end gap-2"><button type="button" className={action} disabled={busy} onClick={()=>setStatusForm(null)}>Cancel</button><button className={primary} disabled={busy}>{busy?'Saving…':'Save Status'}</button></div>
+    </form></div>}
     <ConfirmDialog open={Boolean(remove)} title={resource?'Delete submitted resource?':'Delete proposal submission?'} message={resource?'Are you sure you want to delete this submitted resource? This resource will no longer appear in the active submission list.':'Are you sure you want to delete this proposal submission? Other proposal versions will remain unchanged.'} loading={busy} onCancel={()=>!busy&&setRemove(null)} onConfirm={deleteRow}/>
   </section>;
 }
