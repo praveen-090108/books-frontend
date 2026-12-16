@@ -33,6 +33,9 @@ import {
 } from 'lucide-react';
 import { vendorsApi } from '../../api/vendorsApi.js';
 import { ConfirmDialog } from '../../components/ConfirmDialog.jsx';
+import { ContactPeople } from '../../components/ContactPeople.jsx';
+import { useAuthStore } from '../../store/authStore.js';
+import { hasPermission } from '../../utils/accessControl.js';
 const defaultBrandLogo = '/assets/branding/iral-logo.svg';
 
 const statusClasses = {
@@ -328,11 +331,23 @@ export function VendorViewPage() {
 }
 
 function OverviewTab({ vendor, recentQuery }) {
+  const queryClient = useQueryClient();
+  const canEditContacts = useAuthStore(state => hasPermission(state.user, 'PURCHASE_VENDORS_EDIT'));
+  const contactKey = ['vendor-contacts', vendor.id];
+  const contacts = useQuery({ queryKey: contactKey, queryFn: () => vendorsApi.contacts(vendor.id) });
   const financial = vendor.financialSummary || {};
   const bank = vendor.bankDetails;
   return (
     <div className="grid gap-4 xl:grid-cols-3">
       <div className="space-y-4 xl:col-span-2">
+        <DetailCard title="Contact People" icon={UserRound}>
+          {contacts.isPending ? <p className="text-sm text-slate-500">Loading contacts…</p>
+            : contacts.isError ? <p role="alert" className="text-sm text-red-700">Could not load vendor contacts.</p>
+            : <ContactPeople key={vendor.id} contacts={contacts.data} canEdit={canEditContacts} onAdd={async contact => {
+              await vendorsApi.addContact(vendor.id, contact);
+              await queryClient.invalidateQueries({ queryKey: contactKey });
+            }} />}
+        </DetailCard>
         <DetailCard title="Vendor Details" icon={Building2}>
           <DetailGrid items={[
             ['Vendor Name', vendor.vendorName],

@@ -51,6 +51,7 @@ import { projectInvoicesApi } from '../../api/projectInvoicesApi.js';
 import { paymentReceivedApi } from '../../api/paymentReceivedApi.js';
 import { useAuthStore } from '../../store/authStore.js';
 import { hasPermission } from '../../utils/accessControl.js';
+import { ContactPeople } from '../../components/ContactPeople.jsx';
 import { ConfirmDialog } from '../../components/ConfirmDialog.jsx';
 import { BankAccountSelect } from '../../components/BankAccountSelect.jsx';
 import { currentFinancialYearRange, OverviewDateFilter } from '../../components/OverviewDateFilter.jsx';
@@ -767,10 +768,6 @@ function Customer360Card({ label, value, meta, icon: Icon = BarChart3, onClick }
 function Customer360Empty({ children }) { return <div className="grid min-h-36 place-items-center rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm font-bold text-slate-500">{children}</div>; }
 function Customer360Table({ columns, children, empty }) { return <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="min-w-[920px] w-full text-left text-sm"><thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500"><tr>{columns.map((column)=><th key={column} className="px-4 py-3 font-black">{column}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{children}</tbody></table>{empty&&<Customer360Empty>{empty}</Customer360Empty>}</div>; }
 
-const customerContactFields = [
-  ['name', 'Name', 'text'], ['email', 'Email ID', 'email'], ['mobile', 'Mobile', 'tel'],
-  ['designation', 'Designation', 'text'], ['department', 'Department', 'text'], ['city', 'City', 'text'],
-];
 const customerContacts = (record) => {
   const contacts = customer360Notes(record).contactPeople;
   return Array.isArray(contacts) ? contacts : [];
@@ -778,46 +775,17 @@ const customerContacts = (record) => {
 
 function CustomerContactPeople({ customer, canEdit }) {
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState(null);
-  const [error, setError] = useState('');
   const recordKey = { module: 'sales', type: 'customers', id: customer.id };
-  const save = useMutation({
-    mutationFn: async (contact) => {
-      const latest = await recordsApi.get(recordKey);
-      const notes = customer360Notes(latest);
-      return recordsApi.update({ ...recordKey, payload: {
-        ...latest,
-        notes: JSON.stringify({ ...notes, contactPeople: [...customerContacts(latest), contact] }),
-      } });
-    },
-    onSuccess: () => {
-      setDraft(null);
-      return queryClient.invalidateQueries({ queryKey: ['records', 'sales', 'customers'] });
-    },
-    onError: (exception) => setError(exception.response?.data?.message || 'Could not save the contact. Please try again.'),
-  });
-  return <FormCard title="Contact People">
-    {customerContacts(customer).length ? <div className="grid gap-3 sm:grid-cols-2">
-      {customerContacts(customer).map((contact, index) => <article key={index} className="rounded-lg border border-slate-200 p-4">
-        <h3 className="font-black">{contact.name}</h3>
-        <dl className="mt-2 space-y-1 text-sm">{customerContactFields.slice(1).map(([key, label]) => <div key={key} className="break-words"><dt className="inline font-bold">{label}: </dt><dd className="inline">{contact[key] || '—'}</dd></div>)}</dl>
-      </article>)}
-    </div> : <p className="text-sm text-slate-500">No additional contacts yet.</p>}
-    {canEdit && !draft && <button type="button" className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white" onClick={() => { setError(''); setDraft({}); }}>Add Contact</button>}
-    {canEdit && draft && <form className="mt-4 space-y-3" onSubmit={(event) => {
-      event.preventDefault();
-      const contact = Object.fromEntries(customerContactFields.map(([key]) => [key, (draft[key] || '').trim()]));
-      if (!contact.name) return setError('Enter a contact name.');
-      setError('');
-      save.mutate(contact);
-    }}>
-      <div className="grid gap-3 sm:grid-cols-2">{customerContactFields.map(([key, label, type]) => <label key={key} className="text-sm font-bold">{label}{key === 'name' && ' *'}
-        <input className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" type={type} required={key === 'name'} maxLength={key === 'email' ? 254 : key === 'mobile' ? 40 : 150} value={draft[key] || ''} onChange={(event) => setDraft({ ...draft, [key]: event.target.value })} />
-      </label>)}</div>
-      {error && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
-      <div className="flex gap-2"><button type="submit" disabled={save.isPending} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{save.isPending ? 'Saving…' : 'Save Contact'}</button><button type="button" disabled={save.isPending} className="rounded-lg border px-4 py-2 text-sm font-bold" onClick={() => setDraft(null)}>Cancel</button></div>
-    </form>}
-  </FormCard>;
+  const addContact = async (contact) => {
+    const latest = await recordsApi.get(recordKey);
+    const notes = customer360Notes(latest);
+    await recordsApi.update({ ...recordKey, payload: {
+      ...latest,
+      notes: JSON.stringify({ ...notes, contactPeople: [...customerContacts(latest), contact] }),
+    } });
+    await queryClient.invalidateQueries({ queryKey: ['records', 'sales', 'customers'] });
+  };
+  return <FormCard title="Contact People"><ContactPeople contacts={customerContacts(customer)} canEdit={canEdit} onAdd={addContact} /></FormCard>;
 }
 
 export function SalesCustomerViewPage(){
